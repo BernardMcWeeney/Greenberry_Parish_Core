@@ -724,7 +724,7 @@ class Parish_Readings {
 	}
 
 	/**
-	 * Render shortcode.
+	 * Render shortcode with output caching.
 	 *
 	 * @param array  $atts    Shortcode attributes.
 	 * @param string $content Shortcode content.
@@ -744,6 +744,20 @@ class Parish_Readings {
 			return '';
 		}
 
+		$atts = shortcode_atts( array(
+			'link_rosary' => '',
+			'show_link'   => 'yes',
+			'format'      => 'full',
+		), $atts, $tag );
+
+		// Check output cache first.
+		$today     = wp_date( 'Y-m-d' );
+		$cache_key = 'parish_reading_' . $endpoint . '_' . md5( $today . wp_json_encode( $atts ) );
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
 		$data = $this->get_reading( $endpoint );
 
 		if ( empty( $data ) ) {
@@ -758,13 +772,12 @@ class Parish_Readings {
 			       '</div>';
 		}
 
-		$atts = shortcode_atts( array(
-			'link_rosary' => '',
-			'show_link'   => 'yes',
-			'format'      => 'full',
-		), $atts, $tag );
+		$html = $this->format_reading( $endpoint, $data, $atts );
 
-		return $this->format_reading( $endpoint, $data, $atts );
+		// Cache output for 1 hour (readings change daily).
+		set_transient( $cache_key, $html, HOUR_IN_SECONDS );
+
+		return $html;
 	}
 
 	/**

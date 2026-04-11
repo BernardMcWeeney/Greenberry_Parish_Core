@@ -850,10 +850,10 @@ class Parish_Feast_Days {
 		}
 
 		$args = array(
-			'post_type'      => 'parish_event',
-			'posts_per_page' => -1,
-			'post_status'    => 'publish',
-			'meta_query'     => array(
+			'post_type'              => 'parish_event',
+			'posts_per_page'         => 200,
+			'post_status'            => 'publish',
+			'meta_query'             => array(
 				array(
 					'key'     => 'parish_event_date',
 					'value'   => array( $start, $end ),
@@ -861,10 +861,13 @@ class Parish_Feast_Days {
 					'type'    => 'DATE',
 				),
 			),
-			'orderby'        => array(
+			'orderby'                => array(
 				'meta_value' => 'ASC',
 			),
-			'meta_key'       => 'parish_event_date',
+			'meta_key'               => 'parish_event_date',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => true,
+			'update_post_term_cache' => true,
 		);
 
 		$query  = new \WP_Query( $args );

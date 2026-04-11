@@ -37,6 +37,5 @@ return array(
 		'rewrite'       => array( 'slug' => 'reflections', 'with_front' => false ),
 		'show_in_menu'  => 'parish-core',
 		'template'      => Parish_CPT_Templates::get_reflection_template(),
-		'template_lock' => 'all',
 	),
 );

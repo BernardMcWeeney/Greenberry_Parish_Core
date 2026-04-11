@@ -154,10 +154,10 @@ class Parish_Events_Calendar_Block {
 		// Query events for this month.
 		// Priority sorting ensures manual events (priority 0) appear before feast days (priority 10).
 		$args = array(
-			'post_type'      => 'parish_event',
-			'posts_per_page' => -1,
-			'post_status'    => 'publish',
-			'meta_query'     => array(
+			'post_type'              => 'parish_event',
+			'posts_per_page'         => 100, // Limit to 100 events per month.
+			'post_status'            => 'publish',
+			'meta_query'             => array(
 				array(
 					'key'     => 'parish_event_date',
 					'value'   => array( $first_day_of_month, $last_day_of_month ),
@@ -165,9 +165,12 @@ class Parish_Events_Calendar_Block {
 					'type'    => 'DATE',
 				),
 			),
-			'orderby'        => 'meta_value',
-			'meta_key'       => 'parish_event_date',
-			'order'          => 'ASC',
+			'orderby'                => 'meta_value',
+			'meta_key'               => 'parish_event_date',
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => true,
+			'update_post_term_cache' => true,
 		);
 
 		if ( ! empty( $sacrament ) ) {

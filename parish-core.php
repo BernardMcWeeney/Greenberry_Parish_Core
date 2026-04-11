@@ -3,7 +3,7 @@
  * Plugin Name: Parish Core
  * Plugin URI: https://github.com/greenberry/parish-core
  * Description: A comprehensive parish management system for Catholic parishes.
- * Version: 9.8.6
+ * Version: 15.2.1
  * Author: Greenberry
  * Author URI: https://greenberry.ie
  * License: GPL v2 or later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PARISH_CORE_VERSION', '9.8.6' );
+define( 'PARISH_CORE_VERSION', '15.2.1' );
 define( 'PARISH_CORE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PARISH_CORE_URL', plugin_dir_url( __FILE__ ) );
 define( 'PARISH_CORE_BASENAME', plugin_basename( __FILE__ ) );
@@ -50,38 +50,71 @@ if ( ! parish_core_check_requirements() ) {
 }
 
 function parish_core_includes(): void {
-	$includes = array(
+	// Core files needed everywhere.
+	$core_includes = array(
 		'class-parish-core.php',
-		'class-parish-assets.php',
-		'class-parish-blocks.php',
-		'class-parish-block-bindings.php',
-		'class-parish-auto-title.php',
-
-		// CPT registries + templates.
 		'cpt/class-parish-cpt-registry.php',
 		'cpt/class-parish-meta-registry.php',
+	);
+
+	// Files needed for both frontend and admin (blocks, shortcodes, etc).
+	$shared_includes = array(
+		'class-parish-blocks.php',
+		'class-parish-block-bindings.php',
 		'cpt/class-parish-cpt-templates.php',
-
-		// Schedule system.
 		'schedule/class-parish-schedule-generator.php',
-
-		// Rosary classes.
+		'class-parish-shortcodes.php',
+		'class-parish-slider.php',
 		'class-parish-rosary-data.php',
 		'class-parish-rosary-schedule.php',
 		'class-parish-rosary-shortcodes.php',
 		'class-parish-rosary-blocks.php',
-
-		// Other modules you already have.
-		'class-parish-rest-api.php',
-		'class-parish-admin-ui.php',
-		'class-parish-shortcodes.php',
-		'class-parish-admin-colors.php',
-		'class-parish-slider.php',
 		'class-parish-readings.php',
 		'class-parish-feast-days.php',
+		// REST API must always be loaded - REST_REQUEST is not defined at plugins_loaded time.
+		'class-parish-rest-api.php',
 	);
 
-	foreach ( $includes as $file ) {
+	// Admin-only files - not needed on frontend page loads.
+	$admin_includes = array(
+		'class-parish-admin-ui.php',
+		'class-parish-admin-colors.php',
+		'class-parish-auto-title.php',
+	);
+
+	// Frontend-only files.
+	$frontend_includes = array(
+		'class-parish-assets.php',
+	);
+
+	// Always load core files.
+	foreach ( $core_includes as $file ) {
+		$filepath = PARISH_CORE_PATH . 'includes/' . $file;
+		if ( file_exists( $filepath ) ) {
+			require_once $filepath;
+		}
+	}
+
+	// Load shared files (needed for both admin and frontend due to blocks/shortcodes/REST).
+	foreach ( $shared_includes as $file ) {
+		$filepath = PARISH_CORE_PATH . 'includes/' . $file;
+		if ( file_exists( $filepath ) ) {
+			require_once $filepath;
+		}
+	}
+
+	// Load admin-only UI files in admin context.
+	if ( is_admin() || wp_doing_ajax() ) {
+		foreach ( $admin_includes as $file ) {
+			$filepath = PARISH_CORE_PATH . 'includes/' . $file;
+			if ( file_exists( $filepath ) ) {
+				require_once $filepath;
+			}
+		}
+	}
+
+	// Load frontend files - assets are conditionally loaded anyway.
+	foreach ( $frontend_includes as $file ) {
 		$filepath = PARISH_CORE_PATH . 'includes/' . $file;
 		if ( file_exists( $filepath ) ) {
 			require_once $filepath;
@@ -521,22 +554,47 @@ add_action( 'parish_cleanup_mass_times', 'parish_core_cleanup_mass_times' );
 
 /**
  * Fallback lifecycle cleanup runner for environments where WP-Cron is delayed.
- * Runs at most once per day on regular requests.
+ * Uses a lightweight transient check to minimize database queries.
+ * Only triggers on admin or cron requests, not on every frontend page load.
  */
 function parish_core_maybe_cleanup_mass_times(): void {
+	// Only run cleanup check on admin pages or cron, not frontend.
+	if ( ! is_admin() && ! wp_doing_cron() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ) {
+		return;
+	}
+
+	// Skip if cron is handling it.
 	if ( wp_doing_cron() ) {
 		return;
+	}
+
+	// Use transient for fast check (avoids option table query on most requests).
+	$transient_key = 'parish_cleanup_check';
+	if ( get_transient( $transient_key ) ) {
+		return; // Already checked today.
 	}
 
 	$today_key = wp_date( 'Y-m-d' );
 	$last_run  = get_option( 'parish_mass_time_lifecycle_last_run', '' );
 
 	if ( $today_key === $last_run ) {
+		// Set transient so we don't check again today.
+		set_transient( $transient_key, 1, DAY_IN_SECONDS );
 		return;
 	}
 
-	parish_core_cleanup_mass_times();
+	// Run cleanup in background if possible.
+	if ( function_exists( 'wp_schedule_single_event' ) && ! wp_next_scheduled( 'parish_cleanup_mass_times_async' ) ) {
+		wp_schedule_single_event( time(), 'parish_cleanup_mass_times_async' );
+	} else {
+		parish_core_cleanup_mass_times();
+	}
+
+	set_transient( $transient_key, 1, DAY_IN_SECONDS );
 }
+
+// Register async cleanup handler.
+add_action( 'parish_cleanup_mass_times_async', 'parish_core_cleanup_mass_times' );
 
 add_action( 'init', 'parish_core_maybe_cleanup_mass_times', 20 );
 

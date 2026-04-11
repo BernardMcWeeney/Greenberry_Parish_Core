@@ -3165,129 +3165,148 @@
 }
 
 /* ==========================================================================
-   MASS TIMES - ENHANCED 7-DAY GRID
+   MASS TIMES - 3-WEEK GRID (Mon–Sun per row)
    ========================================================================== */
-.mass-times-7day-grid {
-	display: grid;
-	grid-template-columns: repeat(7, 1fr);
-	gap: 12px;
+.mass-times-3week-grid {
 	margin-bottom: 24px;
 }
 
-@media (max-width: 1400px) {
-	.mass-times-7day-grid {
-		grid-template-columns: repeat(4, 1fr);
-	}
+.mass-times-3week-grid .week-row {
+	margin-bottom: 16px;
 }
 
-@media (max-width: 900px) {
-	.mass-times-7day-grid {
-		grid-template-columns: repeat(2, 1fr);
-	}
+.mass-times-3week-grid .week-row-label {
+	font-size: 13px;
+	font-weight: 600;
+	color: #1d2327;
+	text-transform: uppercase;
+	letter-spacing: 0.5px;
+	padding: 6px 0;
+	margin-bottom: 8px;
+	border-bottom: 2px solid #ddd;
 }
 
-@media (max-width: 600px) {
-	.mass-times-7day-grid {
-		grid-template-columns: 1fr;
-	}
+.mass-times-3week-grid .week-row-days {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 8px;
 }
 
-.mass-times-7day-grid .grid-day-column {
+.mass-times-3week-grid .grid-day-column {
 	background: #fff;
 	border: 1px solid #ddd;
-	border-radius: 8px;
-	min-height: 250px;
+	border-radius: 6px;
+	min-height: 180px;
 	display: flex;
 	flex-direction: column;
 	transition: box-shadow 0.2s;
 }
 
-.mass-times-7day-grid .grid-day-column:hover {
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+.mass-times-3week-grid .grid-day-column:hover {
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-.mass-times-7day-grid .grid-day-column.is-today {
+.mass-times-3week-grid .grid-day-column.is-today {
 	border-color: #2271b1;
 	border-width: 2px;
 }
 
-.mass-times-7day-grid .grid-day-column.is-past {
-	opacity: 0.7;
+.mass-times-3week-grid .grid-day-column.is-past {
+	opacity: 0.65;
 	background: #fafafa;
 }
 
-.mass-times-7day-grid .day-header {
-	padding: 12px 16px;
+.mass-times-3week-grid .day-header {
+	padding: 8px 10px;
 	background: #f6f7f7;
 	border-bottom: 1px solid #ddd;
 	text-align: center;
-	border-radius: 7px 7px 0 0;
+	border-radius: 5px 5px 0 0;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 4px;
+	gap: 2px;
 }
 
-.mass-times-7day-grid .grid-day-column.is-today .day-header {
+.mass-times-3week-grid .grid-day-column.is-today .day-header {
 	background: #e8f4fc;
 }
 
-.mass-times-7day-grid .day-name {
-	font-size: 12px;
+.mass-times-3week-grid .day-name {
+	font-size: 11px;
 	font-weight: 600;
 	color: #666;
 	text-transform: uppercase;
 	letter-spacing: 0.5px;
 }
 
-.mass-times-7day-grid .grid-day-column.is-today .day-name {
+.mass-times-3week-grid .grid-day-column.is-today .day-name {
 	color: #2271b1;
 }
 
-.mass-times-7day-grid .day-number {
-	font-size: 24px;
+.mass-times-3week-grid .day-number {
+	font-size: 20px;
 	font-weight: 700;
 	color: #1d2327;
 	line-height: 1;
 }
 
-.mass-times-7day-grid .grid-day-column.is-today .day-number {
+.mass-times-3week-grid .grid-day-column.is-today .day-number {
 	color: #2271b1;
 }
 
-.mass-times-7day-grid .today-badge {
+.mass-times-3week-grid .today-badge {
 	display: inline-block;
-	font-size: 10px;
+	font-size: 9px;
 	background: #2271b1;
 	color: #fff;
-	padding: 2px 8px;
+	padding: 1px 6px;
 	border-radius: 10px;
 	font-weight: 500;
 }
 
-.mass-times-7day-grid .day-events {
+.mass-times-3week-grid .day-events {
 	flex: 1;
-	padding: 12px;
+	padding: 8px;
 	overflow-y: auto;
-	max-height: 350px;
+	max-height: 250px;
 }
 
-.mass-times-7day-grid .no-events {
+.mass-times-3week-grid .no-events {
 	text-align: center;
 	color: #999;
 	font-style: italic;
-	font-size: 13px;
-	padding: 20px 0;
+	font-size: 12px;
+	padding: 12px 0;
 }
 
-.mass-times-7day-grid .day-footer {
-	padding: 10px 12px;
+.mass-times-3week-grid .day-footer {
+	padding: 6px 8px;
 	border-top: 1px solid #f0f0f1;
 }
 
-.mass-times-7day-grid .add-time-btn {
+.mass-times-3week-grid .add-time-btn {
 	width: 100%;
 	justify-content: center;
+	font-size: 12px !important;
+}
+
+@media (max-width: 1200px) {
+	.mass-times-3week-grid .week-row-days {
+		grid-template-columns: repeat(4, 1fr);
+	}
+}
+
+@media (max-width: 768px) {
+	.mass-times-3week-grid .week-row-days {
+		grid-template-columns: repeat(2, 1fr);
+	}
+}
+
+@media (max-width: 480px) {
+	.mass-times-3week-grid .week-row-days {
+		grid-template-columns: 1fr;
+	}
 }
 
 /* ==========================================================================

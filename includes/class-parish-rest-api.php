@@ -1407,8 +1407,25 @@ class Parish_REST_API {
 		if ( ! post_type_exists( 'parish_church' ) ) {
 			return array();
 		}
-		$churches = get_posts( array( 'post_type' => 'parish_church', 'posts_per_page' => -1, 'post_status' => 'publish', 'orderby' => 'title', 'order' => 'ASC' ) );
-		return array_map( fn( $c ) => array( 'id' => $c->ID, 'title' => html_entity_decode( $c->post_title, ENT_QUOTES, 'UTF-8' ) ), $churches );
+
+		// Use static cache for within-request efficiency.
+		static $churches_cache = null;
+		if ( null !== $churches_cache ) {
+			return $churches_cache;
+		}
+
+		$churches = get_posts( array(
+			'post_type'              => 'parish_church',
+			'posts_per_page'         => 50,
+			'post_status'            => 'publish',
+			'orderby'                => 'title',
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		) );
+		$churches_cache = array_map( fn( $c ) => array( 'id' => $c->ID, 'title' => html_entity_decode( $c->post_title, ENT_QUOTES, 'UTF-8' ) ), $churches );
+		return $churches_cache;
 	}
 
 	// =========================================================================
@@ -2181,10 +2198,12 @@ class Parish_REST_API {
 		$params = $request->get_json_params();
 		$meta   = $this->sanitize_mass_time_meta( $params );
 
+		$auto_title = $this->generate_mass_time_title( $params, $meta );
+
 		$post_data = array(
 			'post_type'   => 'parish_mass_time',
 			'post_status' => 'publish',
-			'post_title'  => sanitize_text_field( $params['title'] ?? '' ),
+			'post_title'  => $auto_title,
 			'meta_input'  => $meta,
 		);
 
@@ -2195,11 +2214,6 @@ class Parish_REST_API {
 				'success' => false,
 				'message' => $post_id->get_error_message(),
 			) );
-		}
-
-		// Clear schedule cache.
-		if ( class_exists( 'Parish_Schedule_Generator' ) ) {
-			Parish_Schedule_Generator::instance()->clear_cache( $post_id );
 		}
 
 		return rest_ensure_response( array(
@@ -2226,22 +2240,16 @@ class Parish_REST_API {
 		$params = $request->get_json_params();
 		$meta   = $this->sanitize_mass_time_meta( $params );
 
-		// Update title if provided.
-		if ( isset( $params['title'] ) ) {
-			wp_update_post( array(
-				'ID'         => $id,
-				'post_title' => sanitize_text_field( $params['title'] ),
-			) );
-		}
+		// Auto-generate title from church, type, day/date, and time.
+		$auto_title = $this->generate_mass_time_title( $params, $meta );
+		wp_update_post( array(
+			'ID'         => $id,
+			'post_title' => $auto_title,
+		) );
 
 		// Update meta fields.
 		foreach ( $meta as $key => $value ) {
 			update_post_meta( $id, $key, $value );
-		}
-
-		// Clear schedule cache.
-		if ( class_exists( 'Parish_Schedule_Generator' ) ) {
-			Parish_Schedule_Generator::instance()->clear_cache( $id );
 		}
 
 		return rest_ensure_response( array(
@@ -2263,11 +2271,6 @@ class Parish_REST_API {
 
 		if ( ! $post || 'parish_mass_time' !== $post->post_type ) {
 			return new \WP_REST_Response( array( 'error' => 'Mass Time not found.' ), 404 );
-		}
-
-		// Clear schedule cache BEFORE delete (since clear_cache checks post type).
-		if ( class_exists( 'Parish_Schedule_Generator' ) ) {
-			Parish_Schedule_Generator::instance()->clear_cache( $id );
 		}
 
 		$result = wp_delete_post( $id, true );
@@ -2513,6 +2516,68 @@ class Parish_REST_API {
 	 * @param array $params Request parameters.
 	 * @return array Sanitized meta array with prefixed keys.
 	 */
+	private function generate_mass_time_title( array $params, array $meta ): string {
+		$prefix = 'parish_mass_time_';
+
+		// Event type label.
+		$type_key  = $meta[ $prefix . 'liturgical_type' ] ?? ( $params['liturgical_type'] ?? 'mass' );
+		$types     = Parish_Schedule_Generator::EVENT_TYPES;
+		$type_name = $types[ $type_key ] ?? ucfirst( $type_key );
+
+		// Church name.
+		$church_id = $meta[ $prefix . 'church_id' ] ?? ( $params['church_id'] ?? 0 );
+		$church_id = absint( $church_id );
+		if ( $church_id > 0 ) {
+			$church_post = get_post( $church_id );
+			$church_name = $church_post ? html_entity_decode( $church_post->post_title, ENT_QUOTES, 'UTF-8' ) : __( 'All Churches', 'parish-core' );
+		} else {
+			$church_name = __( 'All Churches', 'parish-core' );
+		}
+
+		// Time.
+		$start_dt  = $params['start_datetime'] ?? '';
+		$time_part = '';
+		if ( ! empty( $start_dt ) && strpos( $start_dt, 'T' ) !== false ) {
+			$time_raw = explode( 'T', $start_dt )[1] ?? '';
+			if ( $time_raw ) {
+				$ts = strtotime( '2000-01-01 ' . substr( $time_raw, 0, 5 ) );
+				$time_part = $ts ? gmdate( 'g:i A', $ts ) : $time_raw;
+			}
+		}
+
+		// Day(s) or date.
+		$is_recurring = ! empty( $params['is_recurring'] );
+		$recurrence   = $params['recurrence'] ?? array();
+		$date_part    = '';
+
+		if ( $is_recurring && is_array( $recurrence ) ) {
+			$rec_type = $recurrence['type'] ?? 'weekly';
+			$rec_days = $recurrence['days'] ?? array();
+			if ( ( $rec_type === 'weekly' || $rec_type === 'biweekly' || $rec_type === 'daily' ) && ! empty( $rec_days ) ) {
+				$date_part = implode( ', ', array_map( fn( $d ) => substr( $d, 0, 3 ), $rec_days ) );
+			} elseif ( $rec_type === 'daily' ) {
+				$date_part = 'Daily';
+			} elseif ( $rec_type === 'monthly_ordinal' ) {
+				$date_part = ucfirst( $recurrence['ordinal'] ?? 'First' ) . ' ' . ( $recurrence['ordinal_day'] ?? '' );
+			} elseif ( $rec_type === 'monthly_day' ) {
+				$date_part = 'Day ' . ( $recurrence['day_of_month'] ?? '' ) . ' monthly';
+			} elseif ( $rec_type === 'yearly' ) {
+				$date_part = 'Yearly';
+			}
+		} else {
+			// Single event — use the date.
+			$date_raw = explode( 'T', $start_dt )[0] ?? '';
+			if ( $date_raw ) {
+				$d = \DateTime::createFromFormat( 'Y-m-d', $date_raw );
+				$date_part = $d ? $d->format( 'j M Y' ) : $date_raw;
+			}
+		}
+
+		// Build: "Type — Church — Days/Date — Time"
+		$parts = array_filter( array( $type_name, $church_name, $date_part, $time_part ) );
+		return implode( ' — ', $parts );
+	}
+
 	private function sanitize_mass_time_meta( array $params ): array {
 		$meta = array();
 		$prefix = 'parish_mass_time_';

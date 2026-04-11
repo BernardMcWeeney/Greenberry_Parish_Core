@@ -318,11 +318,14 @@ class Parish_Events_List_Block {
 			// Church filter.
 			$churches = get_posts(
 				array(
-					'post_type'      => 'parish_church',
-					'posts_per_page' => -1,
-					'post_status'    => 'publish',
-					'orderby'        => 'title',
-					'order'          => 'ASC',
+					'post_type'              => 'parish_church',
+					'posts_per_page'         => 50,
+					'post_status'            => 'publish',
+					'orderby'                => 'title',
+					'order'                  => 'ASC',
+					'no_found_rows'          => true,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
 				)
 			);
 

@@ -1,6 +1,6 @@
 /**
  * Parish Core Admin - Mass Times
- * Enhanced scheduler with 7-day grid and monthly calendar views
+ * Enhanced scheduler with 3-week grid (Mon–Sun) and monthly calendar views
  */
 (function (window) {
 	'use strict';
@@ -43,15 +43,31 @@
 	const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 	/**
-	 * Generate an array of 7 consecutive days starting from a given date.
-	 * Each day object includes date, day_name, dayNum, is_today, isPast, and an empty occurrences array.
+	 * Get the Monday that starts "last week" relative to today.
+	 * Returns a date string (YYYY-MM-DD) for the Monday 7 days before this week's Monday.
 	 */
-	function generateWeekDays(startDate) {
+	function getThreeWeekStart() {
+		const today = new Date();
+		today.setHours(12, 0, 0, 0);
+		// Day of week: 0=Sun,1=Mon...6=Sat — shift so Mon=0
+		const dow = (today.getDay() + 6) % 7; // Mon=0, Tue=1, ... Sun=6
+		const thisMonday = new Date(today);
+		thisMonday.setDate(today.getDate() - dow);
+		// Go back one more week for "last week"
+		const lastMonday = new Date(thisMonday);
+		lastMonday.setDate(thisMonday.getDate() - 7);
+		return lastMonday.toISOString().split('T')[0];
+	}
+
+	/**
+	 * Generate an array of 21 consecutive days (3 weeks, Mon–Sun) starting from a given Monday.
+	 */
+	function generateThreeWeeks(startDate) {
 		const days = [];
 		const today = new Date();
 		today.setHours(0, 0, 0, 0);
 
-		for (let i = 0; i < 7; i++) {
+		for (let i = 0; i < 21; i++) {
 			const d = new Date(startDate + 'T12:00:00');
 			d.setDate(d.getDate() + i);
 			const dateStr = d.toISOString().split('T')[0];
@@ -70,11 +86,11 @@
 	}
 
 	/**
-	 * Merge API response days with a full 7-day structure.
-	 * Ensures all 7 days are present even if some have no occurrences.
+	 * Merge API response days with a full 21-day (3-week) structure.
+	 * Ensures all 21 days are present even if some have no occurrences.
 	 */
-	function mergeWithFullWeek(startDate, apiDays) {
-		const fullWeek = generateWeekDays(startDate);
+	function mergeWithThreeWeeks(startDate, apiDays) {
+		const fullDays = generateThreeWeeks(startDate);
 		const apiByDate = {};
 
 		// Index API days by date
@@ -83,7 +99,7 @@
 		});
 
 		// Merge: use API data if available, otherwise use empty day structure
-		return fullWeek.map(day => {
+		return fullDays.map(day => {
 			if (apiByDate[day.date]) {
 				return {
 					...day,
@@ -255,39 +271,54 @@
 	}
 
 	/**
-	 * 7-Day Grid View Component
+	 * Three-Week Grid View Component (Mon–Sun per row)
+	 * Displays last week, this week, and next week in 3 fixed rows.
 	 */
-	function SevenDayGrid({ days, onAddClick, onOccurrenceClick }) {
-		return el('div', { className: 'mass-times-7day-grid' },
-			days.map(day => el('div', {
-				key: day.date,
-				className: `grid-day-column ${day.is_today ? 'is-today' : ''} ${day.isPast ? 'is-past' : ''}`,
-			},
-				el('div', { className: 'day-header' },
-					el('span', { className: 'day-name' }, day.day_name),
-					el('span', { className: 'day-number' }, day.dayNum),
-					day.is_today && el('span', { className: 'today-badge' }, 'Today')
-				),
-				el('div', { className: 'day-events' },
-					(day.occurrences || []).length > 0
-						? day.occurrences.map((occ, idx) =>
-							el(OccurrenceCard, {
-								key: `${occ.post_id}-${idx}`,
-								occurrence: occ,
-								onClick: onOccurrenceClick,
-							})
-						)
-						: el('div', { className: 'no-events' }, 'No scheduled times')
-				),
-				el('div', { className: 'day-footer' },
-					el(Button, {
-						isSmall: true,
-						variant: 'secondary',
-						className: 'add-time-btn',
-						onClick: () => onAddClick(day.date),
-					}, '+ Add Time')
+	function ThreeWeekGrid({ days, onAddClick, onOccurrenceClick }) {
+		// Split 21 days into 3 rows of 7 (Mon–Sun each)
+		const weeks = [
+			{ label: 'Last Week', days: days.slice(0, 7) },
+			{ label: 'This Week', days: days.slice(7, 14) },
+			{ label: 'Next Week', days: days.slice(14, 21) },
+		];
+
+		return el('div', { className: 'mass-times-3week-grid' },
+			weeks.map((week, weekIdx) =>
+				el('div', { key: weekIdx, className: 'week-row' },
+					el('div', { className: 'week-row-label' }, week.label),
+					el('div', { className: 'week-row-days' },
+						week.days.map(day => el('div', {
+							key: day.date,
+							className: `grid-day-column ${day.is_today ? 'is-today' : ''} ${day.isPast ? 'is-past' : ''}`,
+						},
+							el('div', { className: 'day-header' },
+								el('span', { className: 'day-name' }, day.day_name),
+								el('span', { className: 'day-number' }, day.dayNum),
+								day.is_today && el('span', { className: 'today-badge' }, 'Today')
+							),
+							el('div', { className: 'day-events' },
+								(day.occurrences || []).length > 0
+									? day.occurrences.map((occ, idx) =>
+										el(OccurrenceCard, {
+											key: `${occ.post_id}-${idx}`,
+											occurrence: occ,
+											onClick: onOccurrenceClick,
+										})
+									)
+									: el('div', { className: 'no-events' }, 'No scheduled times')
+							),
+							el('div', { className: 'day-footer' },
+								el(Button, {
+									isSmall: true,
+									variant: 'secondary',
+									className: 'add-time-btn',
+									onClick: () => onAddClick(day.date),
+								}, '+ Add Time')
+							)
+						))
+					)
 				)
-			))
+			)
 		);
 	}
 
@@ -553,23 +584,32 @@
 	}
 
 	/**
-	 * Delete Confirmation Dialog for Recurring Events
+	 * Delete Confirmation Panel (rendered inline, not as a nested Modal)
 	 */
-	function DeleteConfirmDialog({ massTime, onDeleteSingle, onDeleteSeries, onCancel }) {
+	function DeleteConfirmPanel({ massTime, onDeleteSingle, onDeleteSeries, onCancel }) {
 		const isRecurring = massTime && massTime.is_recurring;
 
-		return el(Modal, {
-			title: 'Delete Mass Time',
-			onRequestClose: onCancel,
-			className: 'parish-modal delete-confirm-modal',
-			style: { maxWidth: '400px' },
+		return el('div', {
+			className: 'delete-confirm-panel',
+			style: {
+				position: 'absolute',
+				inset: 0,
+				background: 'rgba(255,255,255,0.97)',
+				zIndex: 10,
+				display: 'flex',
+				flexDirection: 'column',
+				justifyContent: 'center',
+				padding: '32px 24px',
+				borderRadius: '8px',
+			},
 		},
-			el('p', { style: { marginBottom: '16px' } },
+			el('h3', { style: { margin: '0 0 12px', fontSize: '16px' } }, 'Delete Mass Time'),
+			el('p', { style: { marginBottom: '16px', color: '#666' } },
 				isRecurring
 					? 'This is a recurring event. What would you like to delete?'
 					: 'Are you sure you want to delete this Mass Time?'
 			),
-			isRecurring && el('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' } },
+			isRecurring && el('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '16px' } },
 				el(Button, {
 					variant: 'secondary',
 					onClick: onDeleteSingle,
@@ -582,10 +622,9 @@
 				}, 'Delete entire recurring series')
 			),
 			!isRecurring && el('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } },
-				el(Button, { variant: 'secondary', onClick: onCancel }, 'Cancel'),
-				el(Button, { isDestructive: true, onClick: onDeleteSeries }, 'Delete')
+				el(Button, { isDestructive: true, onClick: onDeleteSeries }, 'Delete'),
 			),
-			isRecurring && el('div', { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: '12px', borderTop: '1px solid #ddd' } },
+			el('div', { style: { display: 'flex', justifyContent: 'flex-end', paddingTop: '12px', borderTop: '1px solid #eee', marginTop: isRecurring ? '0' : '8px' } },
 				el(Button, { variant: 'secondary', onClick: onCancel }, 'Cancel')
 			)
 		);
@@ -665,7 +704,7 @@
 			title: isNew ? 'Add Mass Time' : 'Edit Mass Time',
 			onRequestClose: onClose,
 			className: 'parish-modal mass-time-modal',
-			style: { maxWidth: '600px' },
+			style: { maxWidth: '600px', position: 'relative' },
 		},
 			// Tabs
 			el('div', { className: 'modal-tabs', style: { display: 'flex', gap: '4px', marginBottom: '20px', borderBottom: '1px solid #ddd', paddingBottom: '12px' } },
@@ -697,10 +736,11 @@
 						__next40pxDefaultSize: true,
 					}),
 					el(TextControl, {
-						label: 'Title (optional)',
-						help: 'Auto-generated if left blank',
-						value: form.title || '',
-						onChange: v => upd('title', v),
+						label: 'Mass Name / Feast Day',
+						help: 'Publicly visible — e.g. "Latin Mass", "St Patrick\'s Day", "Vigil Mass"',
+						value: form.notes || '',
+						onChange: v => upd('notes', v),
+						placeholder: 'e.g. Vigil Mass, Latin Mass, St Patrick\u2019s Day',
 					}),
 					el(Flex, { gap: 3 },
 						el(FlexBlock, null,
@@ -740,13 +780,29 @@
 						checked: form.is_active !== false,
 						onChange: v => upd('is_active', v),
 					}),
-					el(TextareaControl, {
-						label: 'Notes',
-						help: 'Optional notes (e.g., Latin Mass, Vigil)',
-						value: form.notes || '',
-						rows: 2,
-						onChange: v => upd('notes', v),
-					})
+					// Auto-generated schedule name (read-only)
+					(() => {
+						const churchName = churches.find(c => c.id === (form.church_id || 0))?.title || 'All Churches';
+						const typeName = eventTypes[form.liturgical_type || 'mass'] || 'Mass';
+						const dt = form.start_datetime || '';
+						const datePart = dt.split('T')[0] || '';
+						const timePart = dt.split('T')[1] || '';
+						const timeFormatted = timePart ? formatTime(timePart) : '';
+						let scheduleName = typeName + ' — ' + churchName;
+						if (form.is_recurring && form.recurrence) {
+							const rec = form.recurrence;
+							const recDays = (rec.days || []).map(d => d.slice(0, 3)).join(', ');
+							if (recDays) scheduleName += ' — ' + recDays;
+						} else if (datePart) {
+							const d = new Date(datePart + 'T12:00:00');
+							scheduleName += ' — ' + d.toLocaleDateString('en-IE', { day: 'numeric', month: 'short', year: 'numeric' });
+						}
+						if (timeFormatted) scheduleName += ' — ' + timeFormatted;
+						return el('div', { style: { marginTop: '12px', padding: '10px 12px', background: '#f6f7f7', borderRadius: '4px', border: '1px solid #ddd' } },
+							el('label', { style: { display: 'block', fontSize: '11px', fontWeight: '500', color: '#666', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' } }, 'Mass Schedule Name'),
+							el('span', { style: { fontSize: '13px', color: '#1d2327' } }, scheduleName)
+						);
+					})()
 				),
 
 				// Schedule Tab
@@ -862,8 +918,8 @@
 					)
 				)
 			),
-			// Delete confirmation dialog
-			showDeleteConfirm && el(DeleteConfirmDialog, {
+			// Delete confirmation overlay (inline, not nested modal)
+			showDeleteConfirm && el(DeleteConfirmPanel, {
 				massTime: form,
 				onDeleteSingle: () => {
 					setShowDeleteConfirm(false);
@@ -918,6 +974,23 @@
 			}
 		};
 
+		// Filter: only show active masses; for non-recurring single events, hide if past the 3-week window
+		const now = new Date();
+		now.setHours(0, 0, 0, 0);
+		const cutoffDate = new Date(now);
+		cutoffDate.setDate(cutoffDate.getDate() - 7); // Keep for 7 days after occurrence (last week row)
+
+		const filteredPosts = massTimePosts.filter(post => {
+			// Always show recurring active posts
+			if (post.is_recurring) return post.is_active;
+			// For single/special events: hide if past the 7-day grace window
+			if (!post.is_active) return false;
+			const dt = post.start_datetime || '';
+			if (!dt) return true;
+			const eventDate = new Date(dt);
+			return eventDate >= cutoffDate;
+		});
+
 		return el('div', { className: 'series-list' },
 			el('table', { className: 'widefat striped' },
 				el('thead', null,
@@ -932,9 +1005,9 @@
 					)
 				),
 				el('tbody', null,
-					massTimePosts.length === 0
-						? el('tr', null, el('td', { colSpan: 7, style: { textAlign: 'center', padding: '20px' } }, 'No Mass Times configured'))
-						: massTimePosts.map(post => {
+					filteredPosts.length === 0
+						? el('tr', null, el('td', { colSpan: 7, style: { textAlign: 'center', padding: '20px' } }, 'No active Mass Times'))
+						: filteredPosts.map(post => {
 							const time = (post.start_datetime || '').split('T')[1] || '';
 							const churchColor = post.church_color || '';
 							return el('tr', {
@@ -949,7 +1022,10 @@
 										href: '#',
 										onClick: (e) => { e.preventDefault(); onEdit(post); },
 										style: { fontWeight: 500 },
-									}, post.title || '(No title)')
+									}, post.title || '(No title)'),
+									post.notes && el('div', {
+										style: { fontSize: '12px', color: '#666', fontStyle: 'italic', marginTop: '2px' },
+									}, post.notes)
 								),
 								el('td', null, eventTypes[post.liturgical_type] || post.liturgical_type),
 								el('td', null, formatTime(time)),
@@ -980,7 +1056,7 @@
 				)
 			),
 			el('p', { style: { marginTop: '16px', color: '#666', fontSize: '13px' } },
-				massTimePosts.length + ' Mass Time series total'
+				filteredPosts.length + ' active Mass Time series'
 			)
 		);
 	}
@@ -997,7 +1073,7 @@
 		const [eventTypes, setEventTypes] = useState({});
 		const [loading, setLoading] = useState(true);
 		const [notice, setNotice] = useState(null);
-		const [weekStart, setWeekStart] = useState(new Date().toISOString().split('T')[0]);
+		const [weekStart, setWeekStart] = useState(getThreeWeekStart());
 		const [monthYear, setMonthYear] = useState({ year: new Date().getFullYear(), month: new Date().getMonth() });
 		const [editing, setEditing] = useState(null);
 		const [editingOccurrenceDate, setEditingOccurrenceDate] = useState(null); // Track which occurrence date we're editing
@@ -1008,8 +1084,8 @@
 
 		// Computed values
 		const weekEndDate = useMemo(() => {
-			const d = new Date(weekStart);
-			d.setDate(d.getDate() + 6);
+			const d = new Date(weekStart + 'T12:00:00');
+			d.setDate(d.getDate() + 20); // 21 days total (3 weeks)
 			return d.toISOString().split('T')[0];
 		}, [weekStart]);
 
@@ -1053,9 +1129,9 @@
 				apiFetch({ path: '/parish/v1/mass-times' }),
 			])
 				.then(([occData, mtData]) => {
-					// For week view, merge with full 7-day structure to ensure all days are shown
+					// For week view, merge with full 3-week structure to ensure all 21 days are shown
 					const mergedDays = view === 'week'
-						? mergeWithFullWeek(weekStart, occData.days || [])
+						? mergeWithThreeWeeks(weekStart, occData.days || [])
 						: occData.days || [];
 					setOccurrences(mergedDays);
 					setMassTimePosts(mtData.mass_times || []);
@@ -1074,18 +1150,6 @@
 		}, [loadData]);
 
 		// Navigation
-		const prevWeek = () => {
-			const d = new Date(weekStart);
-			d.setDate(d.getDate() - 7);
-			setWeekStart(d.toISOString().split('T')[0]);
-		};
-
-		const nextWeek = () => {
-			const d = new Date(weekStart);
-			d.setDate(d.getDate() + 7);
-			setWeekStart(d.toISOString().split('T')[0]);
-		};
-
 		const prevMonth = () => {
 			setMonthYear(prev => {
 				const newMonth = prev.month === 0 ? 11 : prev.month - 1;
@@ -1103,9 +1167,8 @@
 		};
 
 		const goToday = () => {
-			const today = new Date();
-			setWeekStart(today.toISOString().split('T')[0]);
-			setMonthYear({ year: today.getFullYear(), month: today.getMonth() });
+			setWeekStart(getThreeWeekStart());
+			setMonthYear({ year: new Date().getFullYear(), month: new Date().getMonth() });
 		};
 
 		// Handlers
@@ -1284,13 +1347,13 @@
 				borderRadius: '6px',
 				marginBottom: '20px',
 			}},
-				// View switcher (only 7-Day and All Series views)
+				// View switcher (3-Week and All Series views)
 				el('div', { className: 'view-switcher', style: { display: 'flex', gap: '4px' } },
 					el(Button, {
 						isSmall: true,
 						variant: view === 'week' ? 'primary' : 'secondary',
 						onClick: () => setView('week'),
-					}, '7-Day'),
+					}, '3-Week'),
 					el(Button, {
 						isSmall: true,
 						variant: view === 'list' ? 'primary' : 'secondary',
@@ -1298,7 +1361,7 @@
 					}, 'All Series')
 				),
 
-				// Date range display (no navigation - static 7 days from today)
+				// Date range display (static 3-week range)
 				view === 'week' && el('span', { style: { fontWeight: '500', color: '#666' } },
 					`${formatDateShort(weekStart)} — ${formatDateShort(weekEndDate)}`
 				),
@@ -1337,7 +1400,7 @@
 
 			// View (7-Day or All Series list)
 			view === 'week'
-				? el(SevenDayGrid, {
+				? el(ThreeWeekGrid, {
 					days: occurrences,
 					onAddClick: handleAdd,
 					onOccurrenceClick: handleEdit,

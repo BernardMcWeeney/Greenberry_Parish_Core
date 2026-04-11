@@ -47,17 +47,27 @@ class Parish_Shortcodes {
 	}
 
 	/**
-	 * Latest reflection shortcode.
+	 * Latest reflection shortcode with caching.
 	 */
 	public function reflection_shortcode( $atts ): string {
 		if ( ! Parish_Core::is_feature_enabled( 'reflections' ) ) {
 			return '';
 		}
 
+		// Check cache first.
+		$cache_key = 'parish_sc_reflection';
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
 		$reflections = get_posts( array(
-			'post_type'      => 'parish_reflection',
-			'posts_per_page' => 1,
-			'post_status'    => 'publish',
+			'post_type'              => 'parish_reflection',
+			'posts_per_page'         => 1,
+			'post_status'            => 'publish',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
 		));
 
 		if ( empty( $reflections ) ) {
@@ -66,7 +76,7 @@ class Parish_Shortcodes {
 
 		$reflection = $reflections[0];
 
-		return sprintf(
+		$html = sprintf(
 			'<div class="parish-reflection">
 				<blockquote>%s</blockquote>
 				<cite>— %s</cite>
@@ -74,6 +84,11 @@ class Parish_Shortcodes {
 			wp_kses_post( $reflection->post_content ),
 			esc_html( $reflection->post_title )
 		);
+
+		// Cache for 15 minutes.
+		set_transient( $cache_key, $html, 15 * MINUTE_IN_SECONDS );
+
+		return $html;
 	}
 
 	/**
@@ -177,10 +192,10 @@ class Parish_Shortcodes {
 	}
 
 	/**
-	 * Prayers shortcode.
-	 * 
+	 * Prayers shortcode with caching.
+	 *
 	 * Attributes:
-	 * - limit: Number of prayers to show (default -1 for all)
+	 * - limit: Number of prayers to show (default 50)
 	 * - orderby: Order by field (title, date, rand)
 	 */
 	public function prayers_shortcode( $atts ): string {
@@ -189,16 +204,30 @@ class Parish_Shortcodes {
 		}
 
 		$atts = shortcode_atts( array(
-			'limit'   => -1,
+			'limit'   => 50,
 			'orderby' => 'title',
 		), $atts );
 
+		// Don't cache random order.
+		$use_cache = ( $atts['orderby'] !== 'rand' );
+		$cache_key = 'parish_sc_prayers_' . md5( wp_json_encode( $atts ) );
+
+		if ( $use_cache ) {
+			$cached = get_transient( $cache_key );
+			if ( false !== $cached ) {
+				return $cached;
+			}
+		}
+
 		$prayers = get_posts( array(
-			'post_type'      => 'parish_prayer',
-			'posts_per_page' => (int) $atts['limit'],
-			'post_status'    => 'publish',
-			'orderby'        => $atts['orderby'],
-			'order'          => 'ASC',
+			'post_type'              => 'parish_prayer',
+			'posts_per_page'         => (int) $atts['limit'],
+			'post_status'            => 'publish',
+			'orderby'                => $atts['orderby'],
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
 		));
 
 		if ( empty( $prayers ) ) {
@@ -216,23 +245,38 @@ class Parish_Shortcodes {
 
 		$html .= '</div>';
 
+		// Cache for 30 minutes.
+		if ( $use_cache ) {
+			set_transient( $cache_key, $html, 30 * MINUTE_IN_SECONDS );
+		}
+
 		return $html;
 	}
 
 	/**
-	 * Churches shortcode.
+	 * Churches shortcode with caching.
 	 */
 	public function churches_shortcode( $atts ): string {
 		if ( ! Parish_Core::is_feature_enabled( 'churches' ) ) {
 			return '';
 		}
 
+		// Check cache first.
+		$cache_key = 'parish_sc_churches';
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return $cached;
+		}
+
 		$churches = get_posts( array(
-			'post_type'      => 'parish_church',
-			'posts_per_page' => -1,
-			'post_status'    => 'publish',
-			'orderby'        => 'title',
-			'order'          => 'ASC',
+			'post_type'              => 'parish_church',
+			'posts_per_page'         => 50,
+			'post_status'            => 'publish',
+			'orderby'                => 'title',
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => true,
+			'update_post_term_cache' => false,
 		));
 
 		if ( empty( $churches ) ) {
@@ -255,6 +299,9 @@ class Parish_Shortcodes {
 		}
 
 		$html .= '</div>';
+
+		// Cache for 30 minutes (churches rarely change).
+		set_transient( $cache_key, $html, 30 * MINUTE_IN_SECONDS );
 
 		return $html;
 	}
@@ -322,6 +369,7 @@ class Parish_Shortcodes {
 
 	/**
 	 * General schedule shortcode using the new schedule generator.
+	 * Output is cached to reduce database queries.
 	 *
 	 * Attributes:
 	 * - days: Number of days to show (default 7)
@@ -352,16 +400,18 @@ class Parish_Shortcodes {
 			'show_livestream' => 'yes',
 		), $atts );
 
+		$today     = wp_date( 'Y-m-d' );
+
 		$generator = Parish_Schedule_Generator::instance();
-		$start     = gmdate( 'Y-m-d' );
-		$end       = gmdate( 'Y-m-d', strtotime( '+' . ( (int) $atts['days'] - 1 ) . ' days' ) );
+		$start     = $today;
+		$end       = wp_date( 'Y-m-d', strtotime( '+' . ( (int) $atts['days'] - 1 ) . ' days' ) );
 
 		$filters = array();
 		if ( ! empty( $atts['church_id'] ) ) {
 			$filters['church_id'] = (int) $atts['church_id'];
 		}
 		if ( ! empty( $atts['event_type'] ) ) {
-			$filters['event_type'] = sanitize_text_field( $atts['event_type'] );
+			$filters['type'] = sanitize_text_field( $atts['event_type'] );
 		}
 
 		$schedule = $generator->generate( $start, $end, $filters );
@@ -433,238 +483,104 @@ class Parish_Shortcodes {
 		$filter_type     = sanitize_text_field( $atts['type'] );
 		$show_livestream = $atts['show_livestream'] === 'yes';
 
-		// Check transient cache for this shortcode (5 minute cache).
-		$cache_key = 'parish_church_sched_' . md5( wp_json_encode( $atts ) );
-		$cached    = get_transient( $cache_key );
-		if ( false !== $cached ) {
-			return $cached;
-		}
-
 		// Clock icon SVG.
 		$clock_icon = '<svg class="schedule-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
 
 		// Livestream icon SVG.
 		$live_icon = '<svg class="livestream-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7 3 5"/><path d="M9 6V3"/><path d="m13 7 2-2"/><path d="M17 6v3"/><path d="M19 10h3"/><path d="M21 14 3 14"/><rect width="18" height="8" x="3" y="14" rx="2"/><path d="M7 18h10"/></svg>';
 
-		// Get all active Mass Time posts for this church.
-		$meta_query = array(
-			'relation' => 'AND',
-			array(
-				'key'     => 'parish_mass_time_is_active',
-				'value'   => '1',
-				'compare' => '=',
-			),
-			array(
-				'relation' => 'OR',
-				array(
-					'key'     => 'parish_mass_time_church_id',
-					'value'   => $church_id,
-					'compare' => '=',
-				),
-				array(
-					'key'     => 'parish_mass_time_church_id',
-					'value'   => '0',
-					'compare' => '=',
-				),
-			),
-		);
+		// Generate 10-day schedule using the schedule generator.
+		$generator = Parish_Schedule_Generator::instance();
+		$tz        = wp_timezone();
+		$today_dt  = new \DateTimeImmutable( 'today', $tz );
+		$start     = $today_dt->format( 'Y-m-d' );
+		$end       = $today_dt->modify( '+9 days' )->format( 'Y-m-d' );
 
-		// Filter by type if specified.
+		$filters = array(
+			'church_id'   => $church_id,
+			'active_only' => true,
+		);
 		if ( ! empty( $filter_type ) ) {
-			$meta_query[] = array(
-				'key'     => 'parish_mass_time_liturgical_type',
-				'value'   => $filter_type,
-				'compare' => '=',
-			);
+			$filters['type'] = $filter_type;
 		}
 
-		$mass_time_posts = get_posts( array(
-			'post_type'      => 'parish_mass_time',
-			'posts_per_page' => 200, // Reasonable limit to prevent memory issues.
-			'post_status'    => 'publish',
-			'meta_query'     => $meta_query,
-		) );
+		$occurrences = $generator->generate( $start, $end, $filters );
 
-		if ( empty( $mass_time_posts ) ) {
+		if ( empty( $occurrences ) ) {
 			return '<p class="parish-schedule-empty">' . esc_html__( 'No scheduled times.', 'parish-core' ) . '</p>';
 		}
 
-		// Day order for weekly schedule.
-		$day_order = array( 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday' );
-
-		// Categorize posts into regular weekly and special events.
-		$weekly_data    = array();
-		$special_events = array();
-
-		foreach ( $mass_time_posts as $mt_post ) {
-			$is_recurring     = get_post_meta( $mt_post->ID, 'parish_mass_time_is_recurring', true );
-			$is_special       = get_post_meta( $mt_post->ID, 'parish_mass_time_is_special_event', true );
-			$recurrence       = get_post_meta( $mt_post->ID, 'parish_mass_time_recurrence', true );
-			$start_datetime   = get_post_meta( $mt_post->ID, 'parish_mass_time_start_datetime', true );
-			$notes            = get_post_meta( $mt_post->ID, 'parish_mass_time_notes', true );
-			$side_note        = get_post_meta( $mt_post->ID, 'parish_mass_time_side_note', true );
-			$is_livestreamed  = get_post_meta( $mt_post->ID, 'parish_mass_time_is_livestreamed', true );
-
-			// Parse time from datetime.
-			$time = '';
-			if ( $start_datetime ) {
-				$time = $this->format_time( $start_datetime );
+		// Group occurrences by date.
+		$days_data = array();
+		foreach ( $occurrences as $occ ) {
+			$date = $occ['date'] ?? '';
+			if ( ! $date ) {
+				continue;
 			}
-
-			$event_data = array(
-				'id'              => $mt_post->ID,
-				'title'           => $mt_post->post_title,
-				'time'            => $time,
-				'notes'           => $notes,
-				'side_note'       => $side_note,
-				'is_livestreamed' => $is_livestreamed,
+			if ( ! isset( $days_data[ $date ] ) ) {
+				$days_data[ $date ] = array();
+			}
+			$days_data[ $date ][] = array(
+				'time'            => $this->format_time( $occ['time'] ?? '' ),
+				'notes'           => $occ['notes'] ?? '',
+				'is_livestreamed' => $occ['is_livestreamed'] ?? false,
 			);
-
-			// Determine if this is a special event or regular weekly schedule.
-			if ( $is_special ) {
-				$special_events[] = $event_data;
-			} elseif ( $is_recurring && is_array( $recurrence ) ) {
-				// Weekly recurring - get the days.
-				$rec_type = $recurrence['type'] ?? 'weekly';
-				$rec_days = $recurrence['days'] ?? array();
-
-				if ( ( $rec_type === 'weekly' || $rec_type === 'biweekly' ) && ! empty( $rec_days ) ) {
-					foreach ( $rec_days as $day ) {
-						if ( ! isset( $weekly_data[ $day ] ) ) {
-							$weekly_data[ $day ] = array();
-						}
-						$weekly_data[ $day ][] = $event_data;
-					}
-				} elseif ( $rec_type === 'daily' ) {
-					// Daily recurring - add to all days.
-					foreach ( $day_order as $day ) {
-						if ( ! isset( $weekly_data[ $day ] ) ) {
-							$weekly_data[ $day ] = array();
-						}
-						$weekly_data[ $day ][] = $event_data;
-					}
-				} elseif ( $rec_type === 'monthly_ordinal' ) {
-					// Monthly ordinal (e.g., First Friday) - treat as special.
-					$ordinal     = $recurrence['ordinal'] ?? 'first';
-					$ordinal_day = $recurrence['ordinal_day'] ?? '';
-					$event_data['title'] = ucfirst( $ordinal ) . ' ' . $ordinal_day;
-					$special_events[] = $event_data;
-				} else {
-					// Other recurrence types - treat as special.
-					$special_events[] = $event_data;
-				}
-			} else {
-				// One-off event without special flag - add to special.
-				$special_events[] = $event_data;
-			}
 		}
 
 		// Sort events within each day by time.
-		foreach ( $weekly_data as $day => $events ) {
-			usort( $weekly_data[ $day ], function ( $a, $b ) {
+		foreach ( $days_data as $date => $events ) {
+			usort( $days_data[ $date ], function ( $a, $b ) {
 				return strcmp( $a['time'], $b['time'] );
-			});
+			} );
 		}
 
-		// Build HTML output.
+		// Build HTML output — 10 days with day name + short date.
 		$html = '<div class="parish-church-schedule">';
+		$html .= '<div class="schedule-table">';
 
-		// Weekly schedule section.
-		if ( ! empty( $weekly_data ) ) {
-			$html .= '<div class="schedule-table">';
+		for ( $i = 0; $i < 10; $i++ ) {
+			$current  = $today_dt->modify( "+{$i} days" );
+			$date_key = $current->format( 'Y-m-d' );
+			$events   = $days_data[ $date_key ] ?? array();
 
-			foreach ( $day_order as $day ) {
-				if ( ! isset( $weekly_data[ $day ] ) ) {
-					continue;
-				}
-
-				$events = $weekly_data[ $day ];
-				$html .= '<div class="schedule-row">';
-
-				// Day label with clock icon.
-				$html .= '<div class="schedule-day">';
-				$html .= $clock_icon;
-				$html .= '<span class="day-name">' . esc_html( $day ) . '</span>';
-				$html .= '</div>';
-
-				// Times column.
-				$html .= '<div class="schedule-times">';
-				$time_parts = array();
-				foreach ( $events as $event ) {
-					$time_html = '<span class="time">' . esc_html( $event['time'] ) . '</span>';
-
-					if ( $show_livestream && $event['is_livestreamed'] ) {
-						$time_html .= $live_icon;
-					}
-
-					if ( ! empty( $event['notes'] ) ) {
-						$time_html .= '<span class="time-note">(' . esc_html( wp_strip_all_tags( $event['notes'] ) ) . ')</span>';
-					}
-
-					$time_parts[] = $time_html;
-				}
-				$html .= implode( '<span class="time-sep">,</span> ', $time_parts );
-				$html .= '</div>';
-
-				// Side note column (use from first event that has one).
-				$side_note = '';
-				foreach ( $events as $event ) {
-					if ( ! empty( $event['side_note'] ) ) {
-						$side_note = $event['side_note'];
-						break;
-					}
-				}
-				if ( $side_note ) {
-					$html .= '<div class="schedule-side-note">' . esc_html( $side_note ) . '</div>';
-				}
-
-				$html .= '</div>'; // .schedule-row
+			if ( empty( $events ) ) {
+				continue;
 			}
 
-			$html .= '</div>'; // .schedule-table
-		}
+			$day_label = $current->format( 'l' ) . ' ' . $current->format( 'j M' );
 
-		// Special events section.
-		if ( $atts['show_special'] === 'yes' && ! empty( $special_events ) ) {
-			$html .= '<div class="schedule-table schedule-special">';
+			$html .= '<div class="schedule-row">';
 
-			foreach ( $special_events as $event ) {
-				$html .= '<div class="schedule-row">';
+			// Day label with clock icon.
+			$html .= '<div class="schedule-day">';
+			$html .= $clock_icon;
+			$html .= '<span class="day-name">' . esc_html( $day_label ) . '</span>';
+			$html .= '</div>';
 
-				// Event title with clock icon.
-				$html .= '<div class="schedule-day">';
-				$html .= $clock_icon;
-				$html .= '<span class="day-name">' . esc_html( $event['title'] ) . '</span>';
-				$html .= '</div>';
-
-				// Time.
-				$html .= '<div class="schedule-times">';
-				$html .= '<span class="time">' . esc_html( $event['time'] ) . '</span>';
+			// Times column.
+			$html .= '<div class="schedule-times">';
+			$time_parts = array();
+			foreach ( $events as $event ) {
+				$time_html = '<span class="time">' . esc_html( $event['time'] ) . '</span>';
 
 				if ( $show_livestream && $event['is_livestreamed'] ) {
-					$html .= $live_icon;
+					$time_html .= $live_icon;
 				}
 
 				if ( ! empty( $event['notes'] ) ) {
-					$html .= '<span class="time-note">(' . esc_html( wp_strip_all_tags( $event['notes'] ) ) . ')</span>';
-				}
-				$html .= '</div>';
-
-				// Side note.
-				if ( ! empty( $event['side_note'] ) ) {
-					$html .= '<div class="schedule-side-note">' . esc_html( $event['side_note'] ) . '</div>';
+					$time_html .= '<span class="time-note">(' . esc_html( wp_strip_all_tags( $event['notes'] ) ) . ')</span>';
 				}
 
-				$html .= '</div>'; // .schedule-row
+				$time_parts[] = $time_html;
 			}
+			$html .= implode( '<span class="time-sep">,</span> ', $time_parts );
+			$html .= '</div>';
 
-			$html .= '</div>'; // .schedule-special
+			$html .= '</div>'; // .schedule-row
 		}
 
+		$html .= '</div>'; // .schedule-table
 		$html .= '</div>'; // .parish-church-schedule
-
-		// Cache the output for 5 minutes.
-		set_transient( $cache_key, $html, 5 * MINUTE_IN_SECONDS );
 
 		return $html;
 	}

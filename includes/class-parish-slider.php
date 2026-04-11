@@ -1079,24 +1079,43 @@ class Parish_Slider {
 			return null;
 		}
 
-		// Get all published prayers.
+		// Use day-of-year to deterministically select a prayer.
+		// This ensures the same prayer shows all day but rotates daily.
+		$day_of_year = (int) current_time( 'z' ); // 0-365
+
+		// Get count efficiently with caching.
+		$count_cache_key = 'parish_prayer_count';
+		$count = wp_cache_get( $count_cache_key );
+		if ( false === $count ) {
+			$count = (int) wp_count_posts( 'parish_prayer' )->publish;
+			wp_cache_set( $count_cache_key, $count, '', HOUR_IN_SECONDS );
+		}
+
+		if ( 0 === $count ) {
+			return null;
+		}
+
+		// Calculate which prayer to show based on day of year.
+		$offset = $day_of_year % $count;
+
+		// Get just the one prayer we need using offset.
 		$posts = get_posts( array(
-			'post_type'      => 'parish_prayer',
-			'posts_per_page' => -1,
-			'post_status'    => 'publish',
-			'orderby'        => 'ID',
-			'order'          => 'ASC',
+			'post_type'              => 'parish_prayer',
+			'posts_per_page'         => 1,
+			'post_status'            => 'publish',
+			'orderby'                => 'ID',
+			'order'                  => 'ASC',
+			'offset'                 => $offset,
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
 		) );
 
 		if ( empty( $posts ) ) {
 			return null;
 		}
 
-		// Use day-of-year to deterministically select a prayer.
-		// This ensures the same prayer shows all day but rotates daily.
-		$day_of_year = (int) current_time( 'z' ); // 0-365
-		$index       = $day_of_year % count( $posts );
-		$post        = $posts[ $index ];
+		$post = $posts[0];
 
 		$excerpt = wp_trim_words( $post->post_content, 20 );
 

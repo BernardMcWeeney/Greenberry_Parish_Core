@@ -120,155 +120,90 @@ class Parish_Church_Schedule_Block {
 		$icon_color      = sanitize_hex_color( $attributes['iconColor'] ?? '' ) ?: 'var(--wp--preset--color--accent,#609fae)';
 		$time_color      = sanitize_hex_color( $attributes['timeColor'] ?? '' ) ?: 'var(--wp--preset--color--accent,#609fae)';
 
-		// Get all active Mass Time posts for this church.
-		$meta_query = array(
-			'relation' => 'AND',
-			array(
-				'key'     => 'parish_mass_time_is_active',
-				'value'   => '1',
-				'compare' => '=',
-			),
-			array(
-				'relation' => 'OR',
-				array(
-					'key'     => 'parish_mass_time_church_id',
-					'value'   => $church_id,
-					'compare' => '=',
-				),
-				array(
-					'key'     => 'parish_mass_time_church_id',
-					'value'   => '0',
-					'compare' => '=',
-				),
-			),
-		);
+		// Generate 10-day schedule window using the schedule generator.
+		$tz       = wp_timezone();
+		$today    = new \DateTimeImmutable( 'today', $tz );
+		$start    = $today->format( 'Y-m-d' );
+		$end_date = $today->modify( '+9 days' )->format( 'Y-m-d' );
 
+		$filters = array(
+			'church_id'   => $church_id,
+			'active_only' => true,
+		);
 		// Filter by event types if specified.
 		if ( ! empty( $event_types ) && is_array( $event_types ) ) {
-			$meta_query[] = array(
-				'key'     => 'parish_mass_time_liturgical_type',
-				'value'   => $event_types,
-				'compare' => 'IN',
-			);
+			// The schedule generator supports a single type filter; we'll filter after.
+			$filters['type'] = null;
 		}
 
-		$mass_time_posts = get_posts( array(
-			'post_type'      => 'parish_mass_time',
-			'posts_per_page' => -1,
-			'post_status'    => 'publish',
-			'meta_query'     => $meta_query,
-		) );
+		$generator      = Parish_Schedule_Generator::instance();
+		$all_occurrences = $generator->generate( $start, $end_date, $filters );
 
-		// Day order for weekly schedule.
-		$day_order = array( 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday' );
-
-		// Categorize posts by day.
-		$weekly_data    = array();
-		$special_events = array();
-
-		foreach ( $mass_time_posts as $mt_post ) {
-			$is_recurring     = get_post_meta( $mt_post->ID, 'parish_mass_time_is_recurring', true );
-			$is_special       = get_post_meta( $mt_post->ID, 'parish_mass_time_is_special_event', true );
-			$recurrence       = get_post_meta( $mt_post->ID, 'parish_mass_time_recurrence', true );
-			$start_datetime   = get_post_meta( $mt_post->ID, 'parish_mass_time_start_datetime', true );
-			$notes            = get_post_meta( $mt_post->ID, 'parish_mass_time_notes', true );
-			$side_note        = get_post_meta( $mt_post->ID, 'parish_mass_time_side_note', true );
-			$is_livestreamed  = get_post_meta( $mt_post->ID, 'parish_mass_time_is_livestreamed', true );
-			$liturgical_type  = get_post_meta( $mt_post->ID, 'parish_mass_time_liturgical_type', true );
-
-			$time = self::format_time( $start_datetime );
-
-			$event_data = array(
-				'id'              => $mt_post->ID,
-				'title'           => $mt_post->post_title,
-				'time'            => $time,
-				'notes'           => $notes,
-				'side_note'       => $side_note,
-				'is_livestreamed' => $is_livestreamed,
-				'type'            => $liturgical_type,
-			);
-
-			if ( $is_special ) {
-				$special_events[] = $event_data;
-			} elseif ( $is_recurring && is_array( $recurrence ) ) {
-				$rec_type = $recurrence['type'] ?? 'weekly';
-				$rec_days = $recurrence['days'] ?? array();
-
-				if ( ( $rec_type === 'weekly' || $rec_type === 'biweekly' ) && ! empty( $rec_days ) ) {
-					foreach ( $rec_days as $day ) {
-						if ( ! isset( $weekly_data[ $day ] ) ) {
-							$weekly_data[ $day ] = array();
-						}
-						$weekly_data[ $day ][] = $event_data;
-					}
-				} elseif ( $rec_type === 'daily' ) {
-					foreach ( $day_order as $day ) {
-						if ( ! isset( $weekly_data[ $day ] ) ) {
-							$weekly_data[ $day ] = array();
-						}
-						$weekly_data[ $day ][] = $event_data;
-					}
-				} elseif ( $rec_type === 'monthly_ordinal' ) {
-					$ordinal                = $recurrence['ordinal'] ?? 'first';
-					$ordinal_day            = $recurrence['ordinal_day'] ?? '';
-					$event_data['title']    = ucfirst( $ordinal ) . ' ' . $ordinal_day;
-					$special_events[]       = $event_data;
-				} else {
-					$special_events[] = $event_data;
-				}
-			} else {
-				// Fallback: try to extract day of week from start_datetime.
-				$day_from_datetime = self::get_day_from_datetime( $start_datetime );
-				if ( $day_from_datetime && in_array( $day_from_datetime, $day_order, true ) ) {
-					if ( ! isset( $weekly_data[ $day_from_datetime ] ) ) {
-						$weekly_data[ $day_from_datetime ] = array();
-					}
-					$weekly_data[ $day_from_datetime ][] = $event_data;
-				} elseif ( ! empty( $event_data['title'] ) ) {
-					$special_events[] = $event_data;
-				}
+		// Filter by allowed event types.
+		$occurrences = array();
+		foreach ( $all_occurrences as $occ ) {
+			if ( ! empty( $event_types ) && ! in_array( $occ['type'] ?? 'mass', $event_types, true ) ) {
+				continue;
 			}
+			$occurrences[] = $occ;
+		}
+
+		// Group occurrences by date.
+		$days_data = array();
+		foreach ( $occurrences as $occ ) {
+			$date = $occ['date'] ?? '';
+			if ( ! $date ) {
+				continue;
+			}
+			if ( ! isset( $days_data[ $date ] ) ) {
+				$days_data[ $date ] = array();
+			}
+			$days_data[ $date ][] = array(
+				'id'              => $occ['post_id'] ?? 0,
+				'title'           => $occ['title'] ?? '',
+				'time'            => self::format_time( $occ['time'] ?? '' ),
+				'notes'           => $occ['notes'] ?? '',
+				'side_note'       => '',
+				'is_livestreamed' => $occ['is_livestreamed'] ?? false,
+				'type'            => $occ['type'] ?? 'mass',
+			);
 		}
 
 		// Sort events within each day by time.
-		foreach ( $weekly_data as $day => $events ) {
-			usort( $weekly_data[ $day ], function ( $a, $b ) {
+		foreach ( $days_data as $date => $events ) {
+			usort( $days_data[ $date ], function ( $a, $b ) {
 				return strcmp( $a['time'], $b['time'] );
 			} );
 		}
 
-		// Build HTML output.
+		// Build HTML output — 10 days with day name + short date.
 		$html = '<div class="parish-church-schedule-rows">';
 
-		// Weekly schedule section.
-		foreach ( $day_order as $day ) {
-			$events = $weekly_data[ $day ] ?? array();
+		$has_any = false;
+		for ( $i = 0; $i < 10; $i++ ) {
+			$current  = $today->modify( "+{$i} days" );
+			$date_key = $current->format( 'Y-m-d' );
+			$events   = $days_data[ $date_key ] ?? array();
 
 			if ( empty( $events ) && ! $show_all_days ) {
 				continue;
 			}
 
-			$html .= self::render_schedule_row_html( $day, $events, $show_icon, $show_livestream, $icon_color, $time_color );
-		}
-
-		// Special events section.
-		if ( ! empty( $special_events ) ) {
-			$html .= '<div class="parish-church-schedule-divider"></div>';
-			foreach ( $special_events as $event ) {
-				$html .= self::render_schedule_row_html(
-					$event['title'],
-					array( $event ),
-					$show_icon,
-					$show_livestream,
-					$icon_color,
-					$time_color
-				);
+			if ( ! empty( $events ) ) {
+				$has_any = true;
 			}
+
+			// Day label: "Monday 7 Apr" style.
+			$day_name   = $current->format( 'l' );
+			$date_short = $current->format( 'j M' );
+			$label      = $day_name . ' ' . $date_short;
+
+			$html .= self::render_schedule_row_html( $label, $events, $show_icon, $show_livestream, $icon_color, $time_color );
 		}
 
 		$html .= '</div>';
 
-		if ( empty( $weekly_data ) && empty( $special_events ) ) {
+		if ( ! $has_any && empty( $days_data ) ) {
 			if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
 				return sprintf(
 					'<div class="parish-church-schedule-placeholder">%s</div>',
@@ -307,7 +242,7 @@ class Parish_Church_Schedule_Block {
 		// Use inline styles to force the layout.
 		$row_style   = 'display:flex;flex-direction:row;align-items:center;gap:0.75em;padding:0.35em 0;border-bottom:1px solid rgba(0,0,0,0.05);';
 		$icon_style  = 'flex:0 0 auto;width:1.2em;display:inline-flex;align-items:center;justify-content:center;';
-		$day_style   = 'flex:0 0 120px;font-weight:500;';
+		$day_style   = 'flex:0 0 160px;font-weight:500;';
 		$times_style = 'flex:1 1 auto;display:inline-flex;flex-wrap:wrap;align-items:center;gap:0.25em;';
 
 		$html = sprintf( '<div class="parish-church-schedule-row" style="%s">', $row_style );

@@ -1188,8 +1188,9 @@
 }
 
 .parish-mass-schedule-day {
-	flex: 0 0 90px !important;
+	flex: 0 0 140px !important;
 	font-weight: 500;
+	font-size: 0.95em;
 }
 
 .parish-mass-schedule-times {

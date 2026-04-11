@@ -16,6 +16,13 @@ class Parish_Core {
 
 	private static ?Parish_Core $instance = null;
 
+	/**
+	 * Cached settings array to prevent repeated database queries.
+	 *
+	 * @var array|null
+	 */
+	private static ?array $settings_cache = null;
+
 	public static function instance(): Parish_Core {
 		if ( null === self::$instance ) {
 			self::$instance = new self();
@@ -99,21 +106,60 @@ class Parish_Core {
 
 	}
 
+	/**
+	 * Get all settings with static caching.
+	 * Settings are cached in memory to prevent repeated database queries.
+	 *
+	 * @return array All settings merged with defaults.
+	 */
 	public static function get_settings(): array {
+		if ( null !== self::$settings_cache ) {
+			return self::$settings_cache;
+		}
+
 		$defaults = parish_core_get_default_settings();
 		$settings = get_option( 'parish_core_settings', array() );
-		return wp_parse_args( $settings, $defaults );
+		self::$settings_cache = wp_parse_args( $settings, $defaults );
+
+		return self::$settings_cache;
 	}
 
+	/**
+	 * Get a single setting value with static caching.
+	 *
+	 * @param string $key     Setting key.
+	 * @param mixed  $default Default value if not set.
+	 * @return mixed Setting value.
+	 */
 	public static function get_setting( string $key, $default = null ) {
 		$settings = self::get_settings();
 		return $settings[ $key ] ?? $default;
 	}
 
+	/**
+	 * Update settings and clear the cache.
+	 *
+	 * @param array $new_settings Settings to update.
+	 * @return bool True on success, false on failure.
+	 */
 	public static function update_settings( array $new_settings ): bool {
 		$current = self::get_settings();
 		$merged  = array_merge( $current, $new_settings );
-		return update_option( 'parish_core_settings', $merged );
+		$result  = update_option( 'parish_core_settings', $merged );
+
+		// Clear the static cache so next call gets fresh data.
+		self::$settings_cache = null;
+
+		return $result;
+	}
+
+	/**
+	 * Clear the settings cache. Call this when settings may have changed externally.
+	 *
+	 * @return void
+	 */
+	public static function clear_settings_cache(): void {
+		self::$settings_cache = null;
 	}
 
 	public static function is_feature_enabled( string $feature ): bool {

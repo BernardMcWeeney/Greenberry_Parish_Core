@@ -32,14 +32,18 @@ class Parish_Schedule_Generator {
 	);
 
 	/**
-	 * Cache group for transients.
+	 * Static cache for Mass Time posts within a single request.
+	 *
+	 * @var array|null
 	 */
-	private const CACHE_GROUP = 'parish_schedule';
+	private ?array $posts_cache = null;
 
 	/**
-	 * Cache expiry in seconds (5 minutes).
+	 * Static cache key for the current posts query.
+	 *
+	 * @var string
 	 */
-	private const CACHE_EXPIRY = 300;
+	private string $posts_cache_key = '';
 
 	/**
 	 * Get singleton instance.
@@ -55,8 +59,6 @@ class Parish_Schedule_Generator {
 	 * Constructor.
 	 */
 	private function __construct() {
-		add_action( 'save_post_parish_mass_time', array( $this, 'clear_cache' ), 10, 1 );
-		add_action( 'delete_post', array( $this, 'clear_cache' ), 10, 1 );
 		add_filter( 'wp_insert_post_data', array( $this, 'auto_generate_title' ), 10, 2 );
 	}
 
@@ -127,44 +129,11 @@ class Parish_Schedule_Generator {
 	}
 
 	/**
-	 * Clear schedule cache when a Mass Time post is saved or deleted.
-	 *
-	 * @param int $post_id Post ID.
+	 * Reset the in-memory posts cache so the next generate() call queries fresh data.
 	 */
-	public function clear_cache( int $post_id ): void {
-		$post_type = get_post_type( $post_id );
-		if ( 'parish_mass_time' !== $post_type ) {
-			return;
-		}
-
-		// Clear all schedule transients.
-		global $wpdb;
-		$wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-				'_transient_parish_sched_%'
-			)
-		);
-		$wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-				'_transient_timeout_parish_sched_%'
-			)
-		);
-
-		// Also clear shortcode caches.
-		$wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-				'_transient_parish_church_sched_%'
-			)
-		);
-		$wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s",
-				'_transient_timeout_parish_church_sched_%'
-			)
-		);
+	public function clear_cache( int $post_id = 0 ): void {
+		$this->posts_cache     = null;
+		$this->posts_cache_key = '';
 	}
 
 	/**
@@ -176,13 +145,6 @@ class Parish_Schedule_Generator {
 	 * @return array Array of occurrence objects.
 	 */
 	public function generate( string $start, string $end, array $filters = array() ): array {
-		$cache_key = 'parish_sched_' . md5( $start . $end . wp_json_encode( $filters ) );
-		$cached    = get_transient( $cache_key );
-
-		if ( false !== $cached ) {
-			return $cached;
-		}
-
 		$defaults = array(
 			'church_id'   => null,
 			'type'        => null,
@@ -190,42 +152,8 @@ class Parish_Schedule_Generator {
 		);
 		$filters  = wp_parse_args( $filters, $defaults );
 
-		// Build meta query.
-		$meta_query = array();
-
-		if ( $filters['active_only'] ) {
-			// Include posts where is_active is explicitly true OR where it's not set (defaults to true).
-			$meta_query[] = array(
-				'relation' => 'OR',
-				array(
-					'key'     => 'parish_mass_time_is_active',
-					'value'   => '1',
-					'compare' => '=',
-				),
-				array(
-					'key'     => 'parish_mass_time_is_active',
-					'compare' => 'NOT EXISTS',
-				),
-			);
-		}
-
-		if ( null !== $filters['type'] && '' !== $filters['type'] ) {
-			$meta_query[] = array(
-				'key'     => 'parish_mass_time_liturgical_type',
-				'value'   => sanitize_text_field( $filters['type'] ),
-				'compare' => '=',
-			);
-		}
-
-		// Get all Mass Time posts.
-		$args = array(
-			'post_type'      => 'parish_mass_time',
-			'posts_per_page' => 500, // Reasonable limit to prevent memory issues.
-			'post_status'    => 'publish',
-			'meta_query'     => $meta_query,
-		);
-
-		$posts       = get_posts( $args );
+		// Get posts using cached query.
+		$posts       = $this->get_mass_time_posts( $filters );
 		$occurrences = array();
 
 		// Use WordPress timezone for consistent date handling.
@@ -259,9 +187,73 @@ class Parish_Schedule_Generator {
 			}
 		);
 
-		set_transient( $cache_key, $occurrences, self::CACHE_EXPIRY );
-
 		return $occurrences;
+	}
+
+	/**
+	 * Get Mass Time posts with static caching.
+	 * This prevents repeated database queries within the same request.
+	 *
+	 * @param array $filters Filters: type, active_only.
+	 * @return array Array of WP_Post objects.
+	 */
+	private function get_mass_time_posts( array $filters ): array {
+		// Build cache key based on filters that affect the query.
+		$query_key = md5( wp_json_encode( array(
+			'type'        => $filters['type'] ?? null,
+			'active_only' => $filters['active_only'] ?? true,
+		) ) );
+
+		// Return cached posts if available.
+		if ( null !== $this->posts_cache && $this->posts_cache_key === $query_key ) {
+			return $this->posts_cache;
+		}
+
+		// Build meta query.
+		$meta_query = array();
+
+		if ( $filters['active_only'] ?? true ) {
+			// Include posts where is_active is explicitly true OR where it's not set (defaults to true).
+			$meta_query[] = array(
+				'relation' => 'OR',
+				array(
+					'key'     => 'parish_mass_time_is_active',
+					'value'   => '1',
+					'compare' => '=',
+				),
+				array(
+					'key'     => 'parish_mass_time_is_active',
+					'compare' => 'NOT EXISTS',
+				),
+			);
+		}
+
+		if ( ! empty( $filters['type'] ) ) {
+			$meta_query[] = array(
+				'key'     => 'parish_mass_time_liturgical_type',
+				'value'   => sanitize_text_field( $filters['type'] ),
+				'compare' => '=',
+			);
+		}
+
+		// Get all Mass Time posts with optimized query.
+		$args = array(
+			'post_type'              => 'parish_mass_time',
+			'posts_per_page'         => 200, // Reasonable limit.
+			'post_status'            => 'publish',
+			'meta_query'             => $meta_query,
+			'no_found_rows'          => true, // Skip counting for pagination - big performance win.
+			'update_post_meta_cache' => true, // Pre-cache meta since we need it.
+			'update_post_term_cache' => false, // We don't need terms.
+		);
+
+		$posts = get_posts( $args );
+
+		// Cache for this request.
+		$this->posts_cache     = $posts;
+		$this->posts_cache_key = $query_key;
+
+		return $posts;
 	}
 
 	/**
@@ -778,10 +770,13 @@ class Parish_Schedule_Generator {
 
 		$posts = get_posts(
 			array(
-				'post_type'      => 'parish_mass_time',
-				'posts_per_page' => -1,
-				'post_status'    => 'publish',
-				'meta_query'     => $meta_query,
+				'post_type'              => 'parish_mass_time',
+				'posts_per_page'         => 200,
+				'post_status'            => 'publish',
+				'meta_query'             => $meta_query,
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
 			)
 		);
 
@@ -909,10 +904,13 @@ class Parish_Schedule_Generator {
 
 		$posts = get_posts(
 			array(
-				'post_type'      => 'parish_mass_time',
-				'posts_per_page' => -1,
-				'post_status'    => 'publish',
-				'meta_query'     => $meta_query,
+				'post_type'              => 'parish_mass_time',
+				'posts_per_page'         => 100,
+				'post_status'            => 'publish',
+				'meta_query'             => $meta_query,
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
 			)
 		);
 
