@@ -105,7 +105,22 @@ class Parish_Block_Bindings {
 		$meta_key = $source_args['key'] ?? '';
 
 		// Validate meta key is a parish key.
-		if ( ! $this->is_valid_meta_key( $meta_key ) ) {
+		if ( ! is_string( $meta_key ) || ! $this->is_valid_meta_key( $meta_key ) ) {
+			return null;
+		}
+
+		$post = get_post( $post_id );
+		if ( ! $post || post_password_required( $post ) ||
+			( ! is_post_publicly_viewable( $post ) && ! current_user_can( 'read_post', $post_id ) ) ) {
+			return null;
+		}
+		$registered = get_registered_meta_keys( 'post', $post->post_type );
+		$field = $registered[ $meta_key ] ?? array();
+		if ( empty( $field['show_in_rest'] ) ) {
+			return null;
+		}
+		$contexts = is_array( $field['show_in_rest'] ) ? ( $field['show_in_rest']['schema']['context'] ?? array( 'view', 'edit' ) ) : array( 'view', 'edit' );
+		if ( ! in_array( 'view', $contexts, true ) ) {
 			return null;
 		}
 
@@ -117,7 +132,7 @@ class Parish_Block_Bindings {
 			return null;
 		}
 
-		return $value;
+		return is_scalar( $value ) ? $value : null;
 	}
 
 	/**

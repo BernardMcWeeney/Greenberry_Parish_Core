@@ -1,29 +1,52 @@
 {
 	"name": "parish-core",
-	"version": "4.0.0",
+	"version": "15.4.0",
 	"description": "Parish Core WordPress Plugin - Block Bindings for Parish CPTs",
 	"author": "Greenberry",
 	"license": "GPL-2.0-or-later",
 	"overrides": {
-		"webpack-dev-server": "^5.2.2"
+		"webpack-dev-server": "^5.2.2",
+		"serialize-javascript": "^7.0.5",
+		"linkify-it": "^5.0.2",
+		"markdown-it": "^15.0.2",
+		"minimatch@^3": "^3.1.4",
+		"qs": "^6.16.0",
+		"body-parser@^1": "^1.20.6",
+		"path-to-regexp@^0.1": "^0.1.13",
+		"sockjs": {
+			"uuid": "^11.1.1"
+		},
+		"markdownlint-cli": "^0.50.1",
+		"micromark-extension-math": {
+			"katex": "^0.19.1"
+		}
 	},
 	"scripts": {
 		"start": "wp-scripts start --webpack-src-dir=src --output-path=build",
 		"build": "wp-scripts build --webpack-src-dir=src --output-path=build",
+		"preplugin-zip": "composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction",
 		"plugin-zip": "wp-scripts plugin-zip",
 		"lint:js": "wp-scripts lint-js src/",
 		"format": "wp-scripts format src/"
 	},
 	"devDependencies": {
-		"@wordpress/scripts": "^31.2.0"
+		"@wordpress/scripts": "^37.2.0"
 	},
 	"files": [
 		"assets/",
 		"build/",
 		"includes/",
+		"vendor/",
+		"composer.json",
+		"composer.lock",
 		"languages/",
 		"parish-core.php",
-		"readme.md",
-		"uninstall.php"
-	]
+		"uninstall.php",
+		"README.md",
+		"readme.txt",
+		"LICENSE"
+	],
+	"engines": {
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+	}
 }

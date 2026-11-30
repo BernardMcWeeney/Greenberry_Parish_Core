@@ -232,7 +232,7 @@
 	}
 
 	function Settings() {
-		const [settings, setSettings] = useState({});
+		const [settings, setSettings] = useState(null);
 		const [loading, setLoading] = useState(true);
 		const [saving, setSaving] = useState(false);
 		const [notice, setNotice] = useState(null);
@@ -243,7 +243,8 @@
 					setSettings(res);
 					setLoading(false);
 				})
-				.catch(function () {
+				.catch(function (err) {
+					setNotice({ type: 'error', message: err.message || 'Settings could not be loaded.' });
 					setLoading(false);
 				});
 		}, []);
@@ -256,10 +257,12 @@
 
 		const save = function () {
 			setSaving(true);
+			const data = Object.assign({}, settings);
+			delete data.readings_api_key;
 			apiFetch({
 				path: '/parish/v1/settings',
 				method: 'POST',
-				data: settings,
+				data: data,
 			})
 				.then(function () {
 					setSaving(false);
@@ -278,6 +281,7 @@
 		};
 
 		if (loading) return el(LoadingSpinner, { text: 'Loading...' });
+		if (!settings) return el(Notice, { status: 'error', isDismissible: false }, notice && notice.message);
 
 		const featureToggles = [
 			{ key: 'enable_mass_times', label: 'Mass Times' },
@@ -290,6 +294,8 @@
 			{ key: 'enable_cemeteries', label: 'Cemeteries' },
 			{ key: 'enable_groups', label: 'Parish Groups' },
 			{ key: 'enable_newsletters', label: 'Newsletters' },
+			{ key: 'enable_newsletter_designer', label: 'Newsletter Designer' },
+			{ key: 'enable_forms_and_certs', label: 'Parish Forms and Certs' },
 			{ key: 'enable_news', label: 'News / Posts' },
 			{ key: 'enable_gallery', label: 'Gallery' },
 			{ key: 'enable_reflections', label: 'Reflections' },

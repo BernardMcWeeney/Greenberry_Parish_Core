@@ -115,40 +115,28 @@
 		};
 
 		const fetchEndpoint = function (ep) {
-			setFetching(
-				Object.assign({}, fetching, {
-					[ep]: true,
-				})
-			);
+			setFetching(function (current) {
+				return Object.assign({}, current, { [ep]: true });
+			});
 			apiFetch({
 				path: '/parish/v1/readings/fetch',
 				method: 'POST',
 				data: { endpoint: ep },
 			})
 				.then(function (res) {
-					setFetching(
-						Object.assign({}, fetching, {
-							[ep]: false,
-						})
-					);
+					setFetching(function (current) {
+						return Object.assign({}, current, { [ep]: false });
+					});
 					setNotice({
 						type: res.success ? 'success' : 'error',
 						message: res.message,
 					});
-					if (res.success) {
-						apiFetch({
-							path: '/parish/v1/readings/status',
-						}).then(function (s) {
-							setStatus(s);
-						});
-					}
+					return apiFetch({ path: '/parish/v1/readings/status' }).then(setStatus);
 				})
 				.catch(function (err) {
-					setFetching(
-						Object.assign({}, fetching, {
-							[ep]: false,
-						})
-					);
+					setFetching(function (current) {
+						return Object.assign({}, current, { [ep]: false });
+					});
 					setNotice({
 						type: 'error',
 						message: err.message,
@@ -166,9 +154,9 @@
 					setFetching({});
 					setNotice({
 						type: res.success ? 'success' : 'error',
-						message: res.success ? 'All readings fetched!' : 'Failed',
+						message: res.message || (res.success ? 'All readings fetched!' : 'Some readings could not be fetched.'),
 					});
-					apiFetch({
+					return apiFetch({
 						path: '/parish/v1/readings/status',
 					}).then(function (s) {
 						setStatus(s);
@@ -187,21 +175,32 @@
 			var currentSchedule = schedules[endpoint] || {};
 			var updatedSchedule = Object.assign({}, currentSchedule, { schedule: newSchedule });
 
-			setSchedules(Object.assign({}, schedules, { [endpoint]: updatedSchedule }));
-			setSavingSchedule(Object.assign({}, savingSchedule, { [endpoint]: true }));
+			setSchedules(function (current) {
+				return Object.assign({}, current, { [endpoint]: updatedSchedule });
+			});
+			setSavingSchedule(function (current) {
+				return Object.assign({}, current, { [endpoint]: true });
+			});
 
 			apiFetch({
 				path: '/parish/v1/readings/schedules/' + endpoint,
 				method: 'PUT',
-				data: { schedule: newSchedule, time: currentSchedule.time || '05:00' },
+				data: updatedSchedule,
 			})
-				.then(function () {
-					setSavingSchedule(Object.assign({}, savingSchedule, { [endpoint]: false }));
+				.then(function (res) {
+					if (!res.success) throw new Error(res.message || 'Failed to save schedule.');
+					setSavingSchedule(function (current) {
+						return Object.assign({}, current, { [endpoint]: false });
+					});
 					setNotice({ type: 'success', message: 'Schedule saved automatically.' });
 				})
 				.catch(function (err) {
-					setSavingSchedule(Object.assign({}, savingSchedule, { [endpoint]: false }));
-					setSchedules(Object.assign({}, schedules));
+					setSavingSchedule(function (current) {
+						return Object.assign({}, current, { [endpoint]: false });
+					});
+					setSchedules(function (current) {
+						return Object.assign({}, current, { [endpoint]: currentSchedule });
+					});
 					setNotice({ type: 'error', message: err.message || 'Failed to save schedule.' });
 				});
 		};
@@ -259,7 +258,7 @@
 						status: 'warning',
 						isDismissible: false,
 					},
-					'No API key configured. Some endpoints require an API key to fetch data. Free endpoints (Liturgy.day) will still work.'
+					'No API key configured. Catholic readings require an API key. Feast days and local liturgical calculations will still work.'
 				),
 			el(
 				Panel,
@@ -278,7 +277,7 @@
 						},
 						help: status && status.api_key_set
 							? 'API key is configured. Enter a new key to replace it.'
-							: 'Enter your Catholic Readings API key. Note: Liturgy.day endpoints do not require an API key.',
+							: 'Enter your Catholic Readings API key. Feast days and local liturgical calculations do not require an API key.',
 					}),
 					el(
 						Flex,
@@ -346,7 +345,7 @@
 											isSecondary: true,
 											isSmall: true,
 											isBusy: fetching[ep.key],
-											disabled: !canFetch,
+											disabled: !canFetch || fetching[ep.key] || fetching.all,
 											onClick: function () {
 												fetchEndpoint(ep.key);
 											},
@@ -385,9 +384,17 @@
 									el(
 										'div',
 										{ className: 'endpoint-card-row' },
-										el('span', { className: 'endpoint-label' }, 'Last Fetched'),
+										el('span', { className: 'endpoint-label' }, 'Last Successful Fetch'),
 										el('span', { className: 'endpoint-date' }, ep.last_fetch || 'Never')
-									)
+									),
+									ep.last_attempt && el(
+										'div',
+										{ className: 'endpoint-card-row' },
+										el('span', { className: 'endpoint-label' }, 'Last Attempt'),
+										el('span', { className: 'endpoint-date' }, ep.last_attempt)
+									),
+									ep.is_stale && el('p', { className: 'description' }, 'Refresh overdue. Showing the last saved content where available.'),
+									ep.last_error && el('p', { role: 'status', style: { color: '#b32d2e' } }, ep.last_error)
 								)
 							);
 						})
@@ -400,6 +407,7 @@
 							{
 								isPrimary: true,
 								isBusy: fetching.all,
+								disabled: Object.values(fetching).some(Boolean),
 								onClick: fetchAll,
 							},
 							'Fetch All Readings'

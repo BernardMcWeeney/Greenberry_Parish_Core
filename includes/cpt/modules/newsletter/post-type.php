@@ -34,8 +34,10 @@ return array(
 		// Override common supports: you said you want this custom set.
 		// Must include 'custom-fields' for Block Bindings meta to save.
 		'supports'      => array( 'title', 'editor', 'thumbnail', 'revisions', 'custom-fields' ),
-
-		'template'      => Parish_CPT_Templates::get_newsletter_template(),
-		'template_lock' => 'all',
+		'show_in_rest' => true,
+		'template'      => Parish_Newsletter_Designer::is_enabled()
+			? Parish_Newsletter_Designer::get_starter_layout()
+			: Parish_CPT_Templates::get_newsletter_template(),
+		'template_lock' => false,
 	),
 );

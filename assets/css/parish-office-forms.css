@@ -1,0 +1,58 @@
+.parish-office {
+	--parish-office-border: #dcdcde;
+	max-width: 1080px;
+}
+
+.parish-office-nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 20px;
+	padding: 16px 0;
+	margin-bottom: 6px;
+	border-bottom: 1px solid var(--parish-office-border);
+}
+
+.parish-office-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+	gap: 18px;
+	margin-top: 18px;
+}
+
+.parish-office-card {
+	background: #fff;
+	border: 1px solid var(--parish-office-border);
+	padding: 20px;
+}
+
+.parish-office-card h2 { margin: 0 0 14px; }
+.parish-office-narrow { max-width: 640px; margin-top: 18px; }
+.parish-office-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.parish-office-submission dt { font-weight: 600; margin-block-start: 1em; }
+.parish-office-submission dd { margin-inline-start: 0; overflow-wrap: anywhere; }
+
+.parish-office-field {
+	display: grid;
+	gap: 5px;
+	margin-block-end: 14px;
+}
+
+.parish-office-field > span, .parish-office-field > label { font-weight: 600; }
+.parish-office-field :is(input, select, textarea) { width: 100%; }
+
+.parish-public-form {
+	box-sizing: border-box;
+	max-width: 680px;
+	padding: clamp(16px, 4vw, 30px);
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.parish-public-form h2 { margin-top: 0; }
+.parish-public-form :is(input, textarea, button) {
+	box-sizing: border-box;
+	font: inherit;
+	padding: .55em .7em;
+}
+.parish-turnstile-widget { margin-block: 12px; }
+.parish-form-status:empty { margin: 0; }

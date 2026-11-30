@@ -26,6 +26,7 @@ class Parish_REST_API {
 
 	private function __construct() {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_filter( 'rest_request_before_callbacks', array( $this, 'validate_request_body' ), 10, 3 );
 	}
 
 	public function register_routes(): void {
@@ -39,7 +40,7 @@ class Parish_REST_API {
 		// About Parish.
 		register_rest_route( $this->namespace, '/about', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_about_data' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'update_about_data' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'update_about_data' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		// Settings.
@@ -51,7 +52,7 @@ class Parish_REST_API {
 		// Events (legacy JSON endpoint).
 		register_rest_route( $this->namespace, '/events', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_events' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'update_events' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'update_events' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		// Events CPT - Calendar view for React admin.
@@ -179,7 +180,7 @@ class Parish_REST_API {
 		// Slider Settings.
 		register_rest_route( $this->namespace, '/slider/settings', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_slider_settings' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'update_slider_settings' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'update_slider_settings' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		// Slider Dynamic Sources.
@@ -203,23 +204,23 @@ class Parish_REST_API {
 		// Schedule templates (CRUD).
 		register_rest_route( $this->namespace, '/schedule/templates', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_schedule_templates' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'save_schedule_template' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'save_schedule_template' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		register_rest_route( $this->namespace, '/schedule/templates/(?P<id>[a-z0-9_]+)', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_schedule_template' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'PUT', 'callback' => array( $this, 'update_schedule_template' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_schedule_template' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'PUT', 'callback' => array( $this, 'update_schedule_template' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
+			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_schedule_template' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		// Schedule overrides.
 		register_rest_route( $this->namespace, '/schedule/overrides', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_schedule_overrides' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'add_schedule_override' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'add_schedule_override' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		register_rest_route( $this->namespace, '/schedule/overrides/(?P<id>[a-z0-9_]+)', array(
-			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_schedule_override' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_schedule_override' ), 'permission_callback' => array( $this, 'can_manage_parish' ) ),
 		));
 
 		// Generated schedule (public endpoints).
@@ -261,20 +262,20 @@ class Parish_REST_API {
 		// Mass Times CRUD.
 		register_rest_route( $this->namespace, '/mass-times', array(
 			array( 'methods' => 'GET', 'callback' => array( $this, 'get_mass_times' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'POST', 'callback' => array( $this, 'create_mass_time' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'POST', 'callback' => array( $this, 'create_mass_time' ), 'permission_callback' => array( $this, 'can_create_mass_time' ) ),
 		));
 
 		register_rest_route( $this->namespace, '/mass-times/(?P<id>\d+)', array(
-			array( 'methods' => 'GET', 'callback' => array( $this, 'get_mass_time' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'PUT', 'callback' => array( $this, 'update_mass_time' ), 'permission_callback' => array( $this, 'can_edit' ) ),
-			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_mass_time' ), 'permission_callback' => array( $this, 'can_edit' ) ),
+			array( 'methods' => 'GET', 'callback' => array( $this, 'get_mass_time' ), 'permission_callback' => array( $this, 'can_edit_mass_time' ) ),
+			array( 'methods' => 'PUT', 'callback' => array( $this, 'update_mass_time' ), 'permission_callback' => array( $this, 'can_edit_mass_time' ) ),
+			array( 'methods' => 'DELETE', 'callback' => array( $this, 'delete_mass_time' ), 'permission_callback' => array( $this, 'can_delete_mass_time' ) ),
 		));
 
 		// Cancel single occurrence.
 		register_rest_route( $this->namespace, '/mass-times/(?P<id>\d+)/cancel/(?P<date>[0-9-]+)', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'cancel_mass_occurrence' ),
-			'permission_callback' => array( $this, 'can_edit' ),
+			'permission_callback' => array( $this, 'can_edit_mass_time' ),
 			'args'                => array(
 				'id'   => array( 'type' => 'integer', 'required' => true ),
 				'date' => array( 'type' => 'string', 'format' => 'date', 'required' => true ),
@@ -285,7 +286,7 @@ class Parish_REST_API {
 		register_rest_route( $this->namespace, '/mass-times/(?P<id>\d+)/cancel-series', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'cancel_mass_series' ),
-			'permission_callback' => array( $this, 'can_edit' ),
+			'permission_callback' => array( $this, 'can_edit_mass_time' ),
 			'args'                => array(
 				'id' => array( 'type' => 'integer', 'required' => true ),
 			),
@@ -295,7 +296,7 @@ class Parish_REST_API {
 		register_rest_route( $this->namespace, '/mass-times/(?P<id>\d+)/restore/(?P<date>[0-9-]+)', array(
 			'methods'             => 'POST',
 			'callback'            => array( $this, 'restore_mass_occurrence' ),
-			'permission_callback' => array( $this, 'can_edit' ),
+			'permission_callback' => array( $this, 'can_edit_mass_time' ),
 			'args'                => array(
 				'id'   => array( 'type' => 'integer', 'required' => true ),
 				'date' => array( 'type' => 'string', 'format' => 'date', 'required' => true ),
@@ -319,6 +320,43 @@ class Parish_REST_API {
 
 	public function can_edit(): bool { return current_user_can( 'edit_posts' ); }
 	public function can_manage(): bool { return current_user_can( 'manage_options' ); }
+	public function can_manage_parish(): bool { return current_user_can( 'edit_others_posts' ); }
+
+	public function can_create_mass_time(): bool {
+		$type = get_post_type_object( 'parish_mass_time' );
+		return $type && current_user_can( $type->cap->create_posts ) && current_user_can( $type->cap->publish_posts );
+	}
+
+	public function can_edit_mass_time( \WP_REST_Request $request ): bool {
+		$id = absint( $request->get_param( 'id' ) );
+		return 'parish_mass_time' === get_post_type( $id ) && current_user_can( 'edit_post', $id );
+	}
+
+	public function can_delete_mass_time( \WP_REST_Request $request ): bool {
+		$id = absint( $request->get_param( 'id' ) );
+		return 'parish_mass_time' === get_post_type( $id ) && current_user_can( 'delete_post', $id );
+	}
+
+	/** Reject non-object JSON before typed callback arguments can cause a fatal error. */
+	public function validate_request_body( $response, array $handler, \WP_REST_Request $request ) {
+		if ( str_starts_with( $request->get_route(), '/' . $this->namespace . '/' ) &&
+			in_array( $request->get_method(), array( 'POST', 'PUT', 'PATCH' ), true ) &&
+			'' !== $request->get_body() ) {
+			$body = json_decode( $request->get_body() );
+			if ( ! is_object( $body ) ) {
+				return new \WP_Error( 'parish_invalid_body', __( 'Send a JSON object containing the fields to update.', 'parish-core' ), array( 'status' => 400 ) );
+			}
+			if ( preg_match( '#^/' . $this->namespace . '/mass-times(?:/\d+)?$#', $request->get_route() ) ) {
+				foreach ( get_object_vars( $body ) as $key => $value ) {
+					$structured = in_array( $key, array( 'recurrence', 'exception_dates' ), true );
+					if ( null !== $value && ( $structured ? ! ( is_object( $value ) || is_array( $value ) ) : ! is_scalar( $value ) ) ) {
+						return new \WP_Error( 'parish_invalid_field', sprintf( __( 'Invalid value for %s.', 'parish-core' ), $key ), array( 'status' => 400 ) );
+					}
+				}
+			}
+		}
+		return $response;
+	}
 
 	/**
 	 * Supported default non-admin WordPress roles.
@@ -834,7 +872,7 @@ class Parish_REST_API {
 	}
 
 	public function update_about_data( \WP_REST_Request $request ): \WP_REST_Response {
-		$params = $request->get_json_params();
+		$params = $request->get_json_params() ?: array();
 		$allowed = array( 'parish_name', 'parish_description', 'parish_logo_id', 'parish_banner_id', 'parish_diocese_name', 'parish_diocese_url', 'parish_address', 'parish_phone', 'parish_email', 'parish_office_hours', 'parish_emergency_phone', 'parish_website', 'parish_facebook', 'parish_twitter', 'parish_instagram', 'parish_youtube', 'parish_livestream', 'parish_donate', 'parish_clergy', 'parish_resources', 'parish_quick_actions' );
 		$sanitized = array();
 		foreach ( $allowed as $key ) {
@@ -902,7 +940,7 @@ class Parish_REST_API {
 		}
 
 		$slider = Parish_Slider::instance();
-		$params = $request->get_json_params();
+		$params = $request->get_json_params() ?: array();
 
 		// Sanitize settings.
 		$sanitized = array(
@@ -1027,9 +1065,11 @@ class Parish_REST_API {
 
 		$slider = Parish_Slider::instance();
 		$slides = $slider->get_slides();
+		$settings = $slider->get_slider_settings();
+		unset( $settings['slides'] );
 
 		return rest_ensure_response( array(
-			'settings' => $slider->get_slider_settings(),
+			'settings' => $settings,
 			'slides'   => $slides,
 		) );
 	}
@@ -1052,6 +1092,8 @@ class Parish_REST_API {
 			'enable_cemeteries' => (bool) ( $s['enable_cemeteries'] ?? true ),
 			'enable_groups' => (bool) ( $s['enable_groups'] ?? true ),
 			'enable_newsletters' => (bool) ( $s['enable_newsletters'] ?? true ),
+			'enable_newsletter_designer' => (bool) ( $s['enable_newsletter_designer'] ?? false ),
+			'enable_forms_and_certs' => (bool) ( $s['enable_forms_and_certs'] ?? false ),
 			'enable_news' => (bool) ( $s['enable_news'] ?? true ),
 			'enable_gallery' => (bool) ( $s['enable_gallery'] ?? true ),
 			'enable_reflections' => (bool) ( $s['enable_reflections'] ?? true ),
@@ -1077,16 +1119,27 @@ class Parish_REST_API {
 		));
 	}
 
-	public function update_settings( \WP_REST_Request $request ): \WP_REST_Response {
-		$params = $request->get_json_params();
-		$toggles = array( 'enable_death_notices', 'enable_baptism_notices', 'enable_wedding_notices', 'enable_mass_times', 'enable_rosary', 'enable_churches', 'enable_schools', 'enable_cemeteries', 'enable_groups', 'enable_newsletters', 'enable_news', 'enable_gallery', 'enable_reflections', 'enable_prayers', 'enable_events', 'enable_liturgical', 'enable_slider', 'admin_colors_enabled', 'feast_days_sync_enabled' );
+	public function update_settings( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
+		$params = $request->get_json_params() ?: array();
+		$toggles = array( 'enable_death_notices', 'enable_baptism_notices', 'enable_wedding_notices', 'enable_mass_times', 'enable_rosary', 'enable_churches', 'enable_schools', 'enable_cemeteries', 'enable_groups', 'enable_newsletters', 'enable_newsletter_designer', 'enable_forms_and_certs', 'enable_news', 'enable_gallery', 'enable_reflections', 'enable_prayers', 'enable_events', 'enable_liturgical', 'enable_slider', 'admin_colors_enabled', 'feast_days_sync_enabled' );
 		$colors = array( 'admin_color_menu_text', 'admin_color_base_menu', 'admin_color_highlight', 'admin_color_notification', 'admin_color_background', 'admin_color_links', 'admin_color_buttons', 'admin_color_form_inputs' );
 		$sanitized = array();
-		foreach ( $toggles as $key ) { if ( isset( $params[ $key ] ) ) $sanitized[ $key ] = (bool) $params[ $key ]; }
-		foreach ( $colors as $key ) { if ( isset( $params[ $key ] ) ) $sanitized[ $key ] = sanitize_hex_color( $params[ $key ] ) ?: '#1d2327'; }
-		if ( isset( $params['readings_api_key'] ) ) $sanitized['readings_api_key'] = sanitize_text_field( $params['readings_api_key'] );
+		foreach ( array_merge( $toggles, $colors, array( 'readings_api_key', 'feast_days_months_ahead' ) ) as $key ) {
+			if ( isset( $params[ $key ] ) && ! is_scalar( $params[ $key ] ) ) {
+				return new \WP_Error( 'parish_invalid_field', sprintf( __( 'Invalid value for %s.', 'parish-core' ), $key ), array( 'status' => 400 ) );
+			}
+		}
+		foreach ( $toggles as $key ) { if ( isset( $params[ $key ] ) ) $sanitized[ $key ] = rest_sanitize_boolean( $params[ $key ] ); }
+		foreach ( $colors as $key ) { if ( isset( $params[ $key ] ) ) $sanitized[ $key ] = sanitize_hex_color( (string) $params[ $key ] ) ?: '#1d2327'; }
+		if ( isset( $params['readings_api_key'] ) ) {
+			$api_key = sanitize_text_field( $params['readings_api_key'] );
+			$current_key = Parish_Core::get_setting( 'readings_api_key', '' );
+			if ( $api_key !== $this->mask_api_key( $current_key ) ) {
+				$sanitized['readings_api_key'] = $api_key;
+			}
+		}
 		if ( isset( $params['menu_options'] ) ) $sanitized['menu_options'] = $this->sanitize_menu_options( $params['menu_options'] );
-		if ( isset( $params['feast_days_months_ahead'] ) ) $sanitized['feast_days_months_ahead'] = absint( $params['feast_days_months_ahead'] ) ?: 3;
+		if ( isset( $params['feast_days_months_ahead'] ) ) $sanitized['feast_days_months_ahead'] = min( 12, max( 1, absint( $params['feast_days_months_ahead'] ) ) );
 
 		Parish_Core::update_settings( $sanitized );
 
@@ -1451,7 +1504,7 @@ class Parish_REST_API {
 			return rest_ensure_response( array( 'success' => false, 'message' => 'Readings module not available.' ) );
 		}
 		$readings = Parish_Readings::instance();
-		$params = $request->get_json_params();
+		$params = $request->get_json_params() ?: array();
 		$endpoint = $params['endpoint'] ?? '';
 		if ( $endpoint ) {
 			$result = $readings->fetch_endpoint( $endpoint );
@@ -1536,6 +1589,22 @@ class Parish_REST_API {
 			$config['start_time'] = sanitize_text_field( $params['start_time'] );
 		}
 
+		$valid_schedules = array( 'daily_once', 'daily_twice', 'every_6_hours', 'every_4_hours' );
+		$valid = in_array( $config['schedule'], $valid_schedules, true );
+		$times = array_merge( array( $config['time'] ?? '05:00', $config['start_time'] ?? '00:00' ), $config['times'] ?? array() );
+		foreach ( $times as $time ) {
+			$valid = $valid && (bool) preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time );
+		}
+		if ( isset( $config['times'] ) && 2 !== count( $config['times'] ) ) {
+			$valid = false;
+		}
+		if ( ! $valid ) {
+			return new \WP_REST_Response( array(
+				'success' => false,
+				'message' => __( 'Choose a valid schedule and times in HH:MM format. Twice Daily requires two times.', 'parish-core' ),
+			), 400 );
+		}
+
 		// Update schedules.
 		$schedules[ $endpoint ] = $config;
 
@@ -1576,9 +1645,10 @@ class Parish_REST_API {
 		$result   = $readings->fetch_endpoint( $endpoint );
 
 		return rest_ensure_response( array(
-			'success' => ! empty( $result ),
-			'message' => ! empty( $result ) ? __( 'Fetch successful.', 'parish-core' ) : __( 'Fetch failed.', 'parish-core' ),
-			'data'    => $result,
+			'success'    => ! empty( $result['success'] ),
+			'message'    => $result['message'],
+			'last_fetch' => $result['last_fetch'] ?? null,
+			'data'       => $result,
 		) );
 	}
 
@@ -1641,10 +1711,14 @@ class Parish_REST_API {
 
 		$readings = Parish_Readings::instance();
 		$results  = $readings->force_reschedule_cron();
+		$success  = ! empty( $results['global']['scheduled'] );
+		foreach ( $results['endpoints'] as $endpoint ) {
+			$success = $success && ! empty( $endpoint['scheduled'] );
+		}
 
 		return rest_ensure_response( array(
-			'success' => true,
-			'message' => __( 'Cron events rescheduled successfully.', 'parish-core' ),
+			'success' => $success,
+			'message' => $success ? __( 'Cron events rescheduled successfully.', 'parish-core' ) : __( 'Some cron events could not be scheduled. Check the cron status.', 'parish-core' ),
 			'results' => $results,
 		) );
 	}
@@ -1700,37 +1774,10 @@ class Parish_REST_API {
 	 * @return \WP_REST_Response
 	 */
 	public function save_schedule_template( \WP_REST_Request $request ): \WP_REST_Response {
-		$params = $request->get_json_params();
-
-		if ( ! class_exists( 'Parish_Schedule_Generator' ) ) {
-			return rest_ensure_response( array(
-				'success' => false,
-				'message' => __( 'Schedule system not available.', 'parish-core' ),
-			) );
-		}
-
-		$generator = Parish_Schedule_Generator::instance();
-		$template  = $this->sanitize_schedule_template( $params );
-
-		// Generate ID if not provided.
-		if ( empty( $template['id'] ) ) {
-			$template['id'] = 'sched_' . wp_generate_password( 8, false, false );
-		}
-
-		$result = $generator->save_template( $template );
-
-		if ( $result ) {
-			return rest_ensure_response( array(
-				'success'  => true,
-				'message'  => __( 'Schedule template saved.', 'parish-core' ),
-				'template' => $template,
-			) );
-		}
-
-		return rest_ensure_response( array(
+		return new \WP_REST_Response( array(
 			'success' => false,
-			'message' => __( 'Failed to save template.', 'parish-core' ),
-		) );
+			'message' => __( 'This legacy endpoint has been replaced. Manage schedules through /parish/v1/mass-times.', 'parish-core' ),
+		), 410 );
 	}
 
 	/**
@@ -1762,33 +1809,10 @@ class Parish_REST_API {
 	 * @return \WP_REST_Response
 	 */
 	public function update_schedule_template( \WP_REST_Request $request ): \WP_REST_Response {
-		$id        = $request->get_param( 'id' );
-		$params    = $request->get_json_params();
-		$templates = Parish_Core::get_setting( 'liturgical_schedules', array() );
-
-		$found = false;
-		foreach ( $templates as $index => $template ) {
-			if ( ( $template['id'] ?? '' ) === $id ) {
-				$updated              = $this->sanitize_schedule_template( $params );
-				$updated['id']        = $id; // Preserve ID.
-				$templates[ $index ]  = $updated;
-				$found                = true;
-				break;
-			}
-		}
-
-		if ( ! $found ) {
-			return new \WP_REST_Response( array( 'error' => 'Template not found.' ), 404 );
-		}
-
-		Parish_Core::update_settings( array(
-			'liturgical_schedules' => $templates,
-		) );
-
-		return rest_ensure_response( array(
-			'success' => true,
-			'message' => __( 'Template updated.', 'parish-core' ),
-		) );
+		return new \WP_REST_Response( array(
+			'success' => false,
+			'message' => __( 'This legacy endpoint has been replaced. Manage schedules through /parish/v1/mass-times.', 'parish-core' ),
+		), 410 );
 	}
 
 	/**
@@ -1845,37 +1869,10 @@ class Parish_REST_API {
 	 * @return \WP_REST_Response
 	 */
 	public function add_schedule_override( \WP_REST_Request $request ): \WP_REST_Response {
-		$params = $request->get_json_params();
-
-		if ( ! class_exists( 'Parish_Schedule_Generator' ) ) {
-			return rest_ensure_response( array(
-				'success' => false,
-				'message' => __( 'Schedule system not available.', 'parish-core' ),
-			) );
-		}
-
-		$generator = Parish_Schedule_Generator::instance();
-		$override  = $this->sanitize_schedule_override( $params );
-
-		// Generate ID if not provided.
-		if ( empty( $override['id'] ) ) {
-			$override['id'] = 'over_' . wp_generate_password( 8, false, false );
-		}
-
-		$result = $generator->add_override( $override );
-
-		if ( $result ) {
-			return rest_ensure_response( array(
-				'success'  => true,
-				'message'  => __( 'Override added.', 'parish-core' ),
-				'override' => $override,
-			) );
-		}
-
-		return rest_ensure_response( array(
+		return new \WP_REST_Response( array(
 			'success' => false,
-			'message' => __( 'Failed to add override.', 'parish-core' ),
-		) );
+			'message' => __( 'This legacy endpoint has been replaced. Manage schedules through /parish/v1/mass-times.', 'parish-core' ),
+		), 410 );
 	}
 
 	/**
@@ -1915,8 +1912,14 @@ class Parish_REST_API {
 			return rest_ensure_response( array( 'error' => 'Schedule system not available.' ) );
 		}
 
-		$start      = $request->get_param( 'start' ) ?: gmdate( 'Y-m-d' );
-		$end        = $request->get_param( 'end' ) ?: gmdate( 'Y-m-d', strtotime( '+7 days' ) );
+		$start      = $request->get_param( 'start' ) ?: wp_date( 'Y-m-d' );
+		if ( ! parish_is_valid_date( $start ) ) {
+			return new \WP_REST_Response( array( 'error' => 'Use a valid start date.' ), 400 );
+		}
+		$end        = $request->get_param( 'end' ) ?: ( new \DateTimeImmutable( $start, wp_timezone() ) )->modify( '+7 days' )->format( 'Y-m-d' );
+		if ( ! Parish_Schedule_Generator::is_valid_range( $start, $end ) ) {
+			return new \WP_REST_Response( array( 'error' => 'Use valid dates in ascending order, at most 90 days apart.' ), 400 );
+		}
 		$church_id  = $request->get_param( 'church_id' );
 		$event_type = $request->get_param( 'event_type' );
 
@@ -1925,7 +1928,7 @@ class Parish_REST_API {
 			$filters['church_id'] = absint( $church_id );
 		}
 		if ( $event_type ) {
-			$filters['event_type'] = sanitize_text_field( $event_type );
+			$filters['type'] = sanitize_text_field( $event_type );
 		}
 
 		$generator = Parish_Schedule_Generator::instance();
@@ -1955,12 +1958,12 @@ class Parish_REST_API {
 		$feast_info = null;
 		if ( class_exists( 'Parish_Feast_Day_Service' ) ) {
 			$feast_service = new Parish_Feast_Day_Service();
-			$feast_info    = $feast_service->get_feast_day( gmdate( 'Y-m-d' ) );
+			$feast_info    = $feast_service->get_feast_day( wp_date( 'Y-m-d' ) );
 		}
 
 		return rest_ensure_response( array(
-			'date'      => gmdate( 'Y-m-d' ),
-			'day_name'  => gmdate( 'l' ),
+			'date'      => wp_date( 'Y-m-d' ),
+			'day_name'  => wp_date( 'l' ),
 			'feast'     => $feast_info,
 			'schedule'  => $schedule,
 		) );
@@ -1994,8 +1997,8 @@ class Parish_REST_API {
 		}
 
 		return rest_ensure_response( array(
-			'start'    => gmdate( 'Y-m-d' ),
-			'end'      => gmdate( 'Y-m-d', strtotime( '+6 days' ) ),
+			'start'    => wp_date( 'Y-m-d' ),
+			'end'      => ( new \DateTimeImmutable( 'today', wp_timezone() ) )->modify( '+6 days' )->format( 'Y-m-d' ),
 			'days'     => array_values( $by_day ),
 		) );
 	}
@@ -2195,9 +2198,12 @@ class Parish_REST_API {
 			return rest_ensure_response( array( 'success' => false, 'message' => 'Mass Times feature is disabled.' ) );
 		}
 
-		$params = $request->get_json_params();
+		$params = $request->get_json_params() ?: array();
 		$meta   = $this->sanitize_mass_time_meta( $params );
 
+		if ( ! parish_parse_datetime( $params['start_datetime'] ?? '' ) ) {
+			return new \WP_REST_Response( array( 'success' => false, 'message' => 'A valid start date and time is required.' ), 400 );
+		}
 		$auto_title = $this->generate_mass_time_title( $params, $meta );
 
 		$post_data = array(
@@ -2237,15 +2243,21 @@ class Parish_REST_API {
 			return new \WP_REST_Response( array( 'error' => 'Mass Time not found.' ), 404 );
 		}
 
-		$params = $request->get_json_params();
+		$params = array_merge( $this->format_mass_time_post( $post ), $request->get_json_params() ?: array() );
+		if ( ! parish_parse_datetime( $params['start_datetime'] ?? '' ) ) {
+			return new \WP_REST_Response( array( 'success' => false, 'message' => 'A valid start date and time is required.' ), 400 );
+		}
 		$meta   = $this->sanitize_mass_time_meta( $params );
 
 		// Auto-generate title from church, type, day/date, and time.
 		$auto_title = $this->generate_mass_time_title( $params, $meta );
-		wp_update_post( array(
+		$result = wp_update_post( array(
 			'ID'         => $id,
 			'post_title' => $auto_title,
-		) );
+		), true );
+		if ( is_wp_error( $result ) ) {
+			return new \WP_REST_Response( array( 'success' => false, 'message' => $result->get_error_message() ), 500 );
+		}
 
 		// Update meta fields.
 		foreach ( $meta as $key => $value ) {
@@ -2305,7 +2317,7 @@ class Parish_REST_API {
 		}
 
 		// Validate date format.
-		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		if ( ! parish_is_valid_date( $date ) ) {
 			return new \WP_REST_Response( array( 'error' => 'Invalid date format. Use Y-m-d.' ), 400 );
 		}
 
@@ -2381,7 +2393,7 @@ class Parish_REST_API {
 		}
 
 		// Validate date format.
-		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		if ( ! parish_is_valid_date( $date ) ) {
 			return new \WP_REST_Response( array( 'error' => 'Invalid date format. Use Y-m-d.' ), 400 );
 		}
 
@@ -2425,6 +2437,9 @@ class Parish_REST_API {
 		$church_id   = $request->get_param( 'church_id' );
 		$type        = $request->get_param( 'type' );
 		$active_only = $request->get_param( 'active_only' ) !== false;
+		if ( ! Parish_Schedule_Generator::is_valid_range( $from, $to ) ) {
+			return new \WP_REST_Response( array( 'error' => 'Use valid dates in ascending order, at most 90 days apart.' ), 400 );
+		}
 
 		$filters = array( 'active_only' => $active_only );
 		if ( null !== $church_id ) {
@@ -2518,6 +2533,9 @@ class Parish_REST_API {
 	 */
 	private function generate_mass_time_title( array $params, array $meta ): string {
 		$prefix = 'parish_mass_time_';
+		foreach ( $meta as $key => $value ) {
+			$params[ substr( $key, strlen( $prefix ) ) ] = $value;
+		}
 
 		// Event type label.
 		$type_key  = $meta[ $prefix . 'liturgical_type' ] ?? ( $params['liturgical_type'] ?? 'mass' );

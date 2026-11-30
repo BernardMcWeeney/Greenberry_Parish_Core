@@ -1,0 +1,9 @@
+{
+    "name": "greenberry/parish-core",
+    "description": "PDF generation for Parish Forms and Certs.",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=8.2",
+        "dompdf/dompdf": "^3.1"
+    }
+}

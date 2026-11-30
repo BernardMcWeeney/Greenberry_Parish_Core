@@ -120,6 +120,7 @@ class Parish_Events_List_Block {
 			'posts_per_page' => $limit,
 			'paged'          => $paged,
 			'post_status'    => 'publish',
+			'has_password' => false,
 			'meta_query'     => array(
 				'relation' => 'AND',
 				array(
@@ -321,6 +322,7 @@ class Parish_Events_List_Block {
 					'post_type'              => 'parish_church',
 					'posts_per_page'         => 50,
 					'post_status'            => 'publish',
+					'has_password' => false,
 					'orderby'                => 'title',
 					'order'                  => 'ASC',
 					'no_found_rows'          => true,

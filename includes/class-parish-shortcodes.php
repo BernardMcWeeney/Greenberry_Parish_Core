@@ -55,7 +55,7 @@ class Parish_Shortcodes {
 		}
 
 		// Check cache first.
-		$cache_key = 'parish_sc_reflection';
+		$cache_key = 'parish_sc_reflection_v2';
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached ) {
 			return $cached;
@@ -65,6 +65,7 @@ class Parish_Shortcodes {
 			'post_type'              => 'parish_reflection',
 			'posts_per_page'         => 1,
 			'post_status'            => 'publish',
+			'has_password' => false,
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
@@ -210,7 +211,7 @@ class Parish_Shortcodes {
 
 		// Don't cache random order.
 		$use_cache = ( $atts['orderby'] !== 'rand' );
-		$cache_key = 'parish_sc_prayers_' . md5( wp_json_encode( $atts ) );
+		$cache_key = 'parish_sc_prayers_v2_' . md5( wp_json_encode( $atts ) );
 
 		if ( $use_cache ) {
 			$cached = get_transient( $cache_key );
@@ -223,6 +224,7 @@ class Parish_Shortcodes {
 			'post_type'              => 'parish_prayer',
 			'posts_per_page'         => (int) $atts['limit'],
 			'post_status'            => 'publish',
+			'has_password' => false,
 			'orderby'                => $atts['orderby'],
 			'order'                  => 'ASC',
 			'no_found_rows'          => true,
@@ -262,7 +264,7 @@ class Parish_Shortcodes {
 		}
 
 		// Check cache first.
-		$cache_key = 'parish_sc_churches';
+		$cache_key = 'parish_sc_churches_v2';
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached ) {
 			return $cached;
@@ -272,6 +274,7 @@ class Parish_Shortcodes {
 			'post_type'              => 'parish_church',
 			'posts_per_page'         => 50,
 			'post_status'            => 'publish',
+			'has_password' => false,
 			'orderby'                => 'title',
 			'order'                  => 'ASC',
 			'no_found_rows'          => true,

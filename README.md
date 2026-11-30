@@ -2,7 +2,7 @@
 
 A comprehensive parish management system for Catholic parishes built for WordPress.
 
-**Version:** 8.9.0
+**Version:** 15.4.0
 **Requires WordPress:** 6.6+
 **Requires PHP:** 8.2+
 **License:** GPL v2 or later
@@ -50,6 +50,26 @@ The plugin registers the following custom post types for managing parish content
 - Block Bindings for dynamic content
 - Custom meta field support
 - REST API integration
+
+### Newsletter Designer
+
+1. Enable **Newsletter Designer** in **Parish → Settings → Features**. Keep **Newsletters** enabled too.
+2. Add a newsletter and fill the parish masthead, the two columns, and the footer using Gutenberg blocks. The post title above the sheet is used to identify the issue in WordPress.
+3. Open **Newsletter Designer** in the editor toolbar and choose **Direct Print**. The current edits print on A4 landscape with 12 mm margins and a clear gutter between the two columns. The centre fold guide appears on screen only. The footer sits at the bottom of a single-sheet issue. Long issues can run onto additional sheets.
+4. Choose **Save as Template** to turn the current layout into a template draft. Open **Newsletter Templates** from the designer sidebar to edit a template, duplicate it, or create a newsletter draft from it.
+5. Editors and administrators can choose **Default template for new newsletters** and save it from the same sidebar. **Add New Newsletter** starts with the current saved content of that template. Select **A4 starter layout** to restore the built-in layout.
+
+Open an older issue to edit or print its existing layout.
+
+### Parish Forms and Certs
+
+1. Enable **Parish Forms and Certs** under **Parish → Settings → Features**, then open **Parish → Parish Forms and Certs** as an administrator.
+2. Create a baptism, marriage or marriage notification starter, or add a blank certificate template. Edit the document body in Gutenberg. Open **Parish Office Fields** to add fields, copy merge tokens such as `{{full_name}}`, choose A4 orientation and preview the saved template.
+3. Set the parish heading, subtitle, footer, signature label and seal box under **Stationery and Turnstile**. New certificates use this shared stationery. Issued entries retain the document and stationery used when they were created.
+4. Choose **Issue a certificate**, fill the private office form and create the document. Open the PDF to print, download it, or enter the recipient and send it using your WordPress mail setup. The signature line and seal box are ready for the parish office to complete.
+5. For a public form, create a Prayer Intention or Altar List starter, or build your own fields in Gutenberg. Configure a Cloudflare Turnstile widget for the WordPress site hostname under **Stationery and Turnstile**, publish the form and paste its `[parish_form id="123"]` shortcode onto a page. Replies appear privately under **Office Entries**.
+
+Certificates and submissions are restricted to administrators. PDFs are generated on demand. The email attachment is temporary. A host may provide the Turnstile credentials through the `PARISH_TURNSTILE_SITE_KEY` and `PARISH_TURNSTILE_SECRET_KEY` constants instead of the settings page.
 
 ### Liturgical Features
 
@@ -117,6 +137,8 @@ The plugin follows WordPress security best practices:
 - Direct file access prevention
 
 ## Development
+
+Install Composer locally to build the upload ZIP. `npm run plugin-zip` installs the locked PDF dependency and includes it in the ZIP. PDF generation requires PHP’s DOM and Mbstring extensions.
 
 ### Directory Structure
 

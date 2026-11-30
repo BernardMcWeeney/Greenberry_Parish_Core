@@ -268,8 +268,8 @@ class Parish_Auto_Title {
 		// Get day from datetime.
 		$day = '';
 		if ( ! empty( $datetime ) ) {
-			$timestamp = strtotime( $datetime );
-			if ( false !== $timestamp ) {
+			$timestamp = parish_parse_datetime( $datetime )?->getTimestamp();
+			if ( null !== $timestamp ) {
 				$day = wp_date( 'l', $timestamp ); // Full day name: Sunday, Monday, etc.
 			}
 		}

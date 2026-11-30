@@ -91,7 +91,7 @@ class Parish_Admin_UI {
 			'parish-core',
 			__( 'About Parish', 'parish-core' ),
 			__( 'About Parish', 'parish-core' ),
-			'edit_posts',
+			'edit_others_posts',
 			'parish-about',
 			array( $this, 'render_about_page' )
 		);
@@ -114,7 +114,7 @@ class Parish_Admin_UI {
 				'parish-core',
 				__( 'Hero Slider', 'parish-core' ),
 				__( 'Slider', 'parish-core' ),
-				'edit_posts',
+				'edit_others_posts',
 				'parish-slider',
 				array( $this, 'render_slider_page' )
 			);
@@ -126,7 +126,7 @@ class Parish_Admin_UI {
 				'parish-core',
 				__( 'Mass Times', 'parish-core' ),
 				__( 'Mass Times', 'parish-core' ),
-				'edit_posts',
+				'publish_posts',
 				'parish-mass-times',
 				array( $this, 'render_mass_times_page' )
 			);

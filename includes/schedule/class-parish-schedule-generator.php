@@ -112,7 +112,7 @@ class Parish_Schedule_Generator {
 
 		$time_str = '';
 		if ( $datetime ) {
-			$timestamp = strtotime( $datetime );
+			$timestamp = parish_parse_datetime( $datetime )?->getTimestamp();
 			if ( $timestamp ) {
 				$time_str = wp_date( 'g:i A', $timestamp );
 			}
@@ -145,6 +145,9 @@ class Parish_Schedule_Generator {
 	 * @return array Array of occurrence objects.
 	 */
 	public function generate( string $start, string $end, array $filters = array() ): array {
+		if ( ! self::is_valid_range( $start, $end ) ) {
+			return array();
+		}
 		$defaults = array(
 			'church_id'   => null,
 			'type'        => null,
@@ -188,6 +191,16 @@ class Parish_Schedule_Generator {
 		);
 
 		return $occurrences;
+	}
+
+	/** Validate a bounded calendar range before querying or expanding occurrences. */
+	public static function is_valid_range( string $start, string $end ): bool {
+		if ( ! parish_is_valid_date( $start ) || ! parish_is_valid_date( $end ) || $end < $start ) {
+			return false;
+		}
+		$from = new DateTimeImmutable( $start, wp_timezone() );
+		$to = new DateTimeImmutable( $end, wp_timezone() );
+		return (int) $from->diff( $to )->days <= 90;
 	}
 
 	/**
@@ -241,6 +254,7 @@ class Parish_Schedule_Generator {
 			'post_type'              => 'parish_mass_time',
 			'posts_per_page'         => 200, // Reasonable limit.
 			'post_status'            => 'publish',
+			'has_password'           => false,
 			'meta_query'             => $meta_query,
 			'no_found_rows'          => true, // Skip counting for pagination - big performance win.
 			'update_post_meta_cache' => true, // Pre-cache meta since we need it.
@@ -275,7 +289,7 @@ class Parish_Schedule_Generator {
 	 */
 	public function generate_week( array $filters = array() ): array {
 		$today = wp_date( 'Y-m-d' );
-		$end   = wp_date( 'Y-m-d', strtotime( '+6 days' ) );
+		$end   = ( new DateTimeImmutable( 'today', wp_timezone() ) )->modify( '+6 days' )->format( 'Y-m-d' );
 
 		$occurrences = $this->generate( $today, $end, $filters );
 
@@ -309,8 +323,8 @@ class Parish_Schedule_Generator {
 		$duration         = absint( get_post_meta( $post->ID, 'parish_mass_time_duration_minutes', true ) ) ?: 60;
 		$is_special       = (bool) get_post_meta( $post->ID, 'parish_mass_time_is_special_event', true );
 		$is_recurring     = (bool) get_post_meta( $post->ID, 'parish_mass_time_is_recurring', true );
-		$recurrence       = get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) ?: array();
-		$exception_dates  = get_post_meta( $post->ID, 'parish_mass_time_exception_dates', true ) ?: array();
+		$recurrence       = parish_sanitize_recurrence( get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) );
+		$exception_dates  = parish_sanitize_exception_dates( get_post_meta( $post->ID, 'parish_mass_time_exception_dates', true ) );
 		$is_livestreamed  = (bool) get_post_meta( $post->ID, 'parish_mass_time_is_livestreamed', true );
 		$livestream_url   = get_post_meta( $post->ID, 'parish_mass_time_livestream_url', true );
 		$livestream_embed = get_post_meta( $post->ID, 'parish_mass_time_livestream_embed', true );
@@ -320,7 +334,7 @@ class Parish_Schedule_Generator {
 			return $occurrences;
 		}
 
-		$base_timestamp = strtotime( $start_datetime );
+		$base_timestamp = parish_parse_datetime( $start_datetime )?->getTimestamp();
 		if ( ! $base_timestamp ) {
 			return $occurrences;
 		}
@@ -429,18 +443,24 @@ class Parish_Schedule_Generator {
 		$dates = array();
 		$type  = $recurrence['type'] ?? 'weekly';
 
+		$base_day = ( new DateTimeImmutable( '@' . $base_ts ) )->setTimezone( wp_timezone() )->setTime( 0, 0 );
+		$range_start = max( $range_start, $base_day->getTimestamp() );
+
 		// Check recurrence end date.
 		$rec_end = null;
 		if ( ! empty( $recurrence['end_date'] ) ) {
-			$rec_end = strtotime( $recurrence['end_date'] );
+			$rec_end = parish_is_valid_date( $recurrence['end_date'] ) ? ( new DateTimeImmutable( $recurrence['end_date'] . ' 23:59:59', wp_timezone() ) )->getTimestamp() : null;
 			if ( $rec_end && $rec_end < $range_end ) {
 				$range_end = $rec_end;
 			}
 		}
 
 		// Limit to 90 days max for safety.
-		$max_end   = strtotime( '+90 days', $range_start );
+		$max_end   = ( new DateTimeImmutable( '@' . $range_start ) )->setTimezone( wp_timezone() )->modify( '+90 days' )->getTimestamp();
 		$range_end = min( $range_end, $max_end );
+		if ( $range_start > $range_end ) {
+			return array();
+		}
 
 		switch ( $type ) {
 			case 'daily':
@@ -451,7 +471,7 @@ class Parish_Schedule_Generator {
 				$days = $recurrence['days'] ?? array();
 				// If no days specified, default to the day of the week from base timestamp
 				if ( empty( $days ) ) {
-					$days = array( wp_date( 'l', $base_ts ) );
+					$days = array( ( new DateTimeImmutable( '@' . $base_ts ) )->setTimezone( wp_timezone() )->format( 'l' ) );
 				}
 				$dates = $this->expand_weekly( $days, $range_start, $range_end );
 				break;
@@ -460,7 +480,7 @@ class Parish_Schedule_Generator {
 				$days = $recurrence['days'] ?? array();
 				// If no days specified, default to the day of the week from base timestamp
 				if ( empty( $days ) ) {
-					$days = array( wp_date( 'l', $base_ts ) );
+					$days = array( ( new DateTimeImmutable( '@' . $base_ts ) )->setTimezone( wp_timezone() )->format( 'l' ) );
 				}
 				$dates = $this->expand_biweekly( $days, $base_ts, $range_start, $range_end );
 				break;
@@ -503,7 +523,7 @@ class Parish_Schedule_Generator {
 
 		while ( $current <= $end_day ) {
 			$dates[] = $current;
-			$current = strtotime( '+1 day', $current );
+			$current = ( new DateTimeImmutable( '@' . $current ) )->setTimezone( $tz )->modify( '+1 day' )->getTimestamp();
 		}
 
 		return $dates;
@@ -538,12 +558,12 @@ class Parish_Schedule_Generator {
 		$normalized_days = array_map( 'ucfirst', array_map( 'strtolower', array_values( $days ) ) );
 
 		while ( $current <= $end_day ) {
-			// Use wp_date for timezone-aware day name.
-			$day_name = wp_date( 'l', $current );
+			// Match the stored English day names in the site timezone.
+			$day_name = ( new DateTimeImmutable( '@' . $current ) )->setTimezone( $tz )->format( 'l' );
 			if ( in_array( $day_name, $normalized_days, true ) ) {
 				$dates[] = $current;
 			}
-			$current = strtotime( '+1 day', $current );
+			$current = ( new DateTimeImmutable( '@' . $current ) )->setTimezone( $tz )->modify( '+1 day' )->getTimestamp();
 		}
 
 		return $dates;
@@ -586,7 +606,6 @@ class Parish_Schedule_Generator {
 		if ( $base_days_back > 0 ) {
 			$base_week_start->modify( "-{$base_days_back} days" );
 		}
-		$base_week_ts = $base_week_start->getTimestamp();
 
 		while ( $current <= $end_day ) {
 			$current_week_start = ( new DateTime( '@' . $current ) )->setTimezone( $tz )->setTime( 0, 0, 0 );
@@ -596,18 +615,18 @@ class Parish_Schedule_Generator {
 				$current_week_start->modify( "-{$current_days_back} days" );
 			}
 
-			$week_diff = (int) floor( ( $current_week_start->getTimestamp() - $base_week_ts ) / WEEK_IN_SECONDS );
+			$week_diff = (int) floor( (int) $base_week_start->diff( $current_week_start )->format( '%r%a' ) / 7 );
 
 			// Check if this is an "on" week (every other week).
 			if ( $week_diff >= 0 && 0 === $week_diff % 2 ) {
-				// Use wp_date for timezone-aware day name.
-				$day_name = wp_date( 'l', $current );
+				// Match the stored English day names in the site timezone.
+				$day_name = ( new DateTimeImmutable( '@' . $current ) )->setTimezone( $tz )->format( 'l' );
 				if ( in_array( $day_name, $normalized_days, true ) ) {
 					$dates[] = $current;
 				}
 			}
 
-			$current = strtotime( '+1 day', $current );
+			$current = ( new DateTimeImmutable( '@' . $current ) )->setTimezone( $tz )->modify( '+1 day' )->getTimestamp();
 		}
 
 		return $dates;
@@ -629,7 +648,7 @@ class Parish_Schedule_Generator {
 
 		for ( $i = 0; $i < 4; $i++ ) { // Max 4 months.
 			$date_str  = $current_month . '-' . str_pad( (string) $day_of_month, 2, '0', STR_PAD_LEFT );
-			$timestamp = strtotime( $date_str );
+			$timestamp = ( new DateTimeImmutable( $date_str, wp_timezone() ) )->getTimestamp();
 
 			// Handle months with fewer days.
 			if ( $timestamp && (int) wp_date( 'd', $timestamp ) === $day_of_month ) {
@@ -638,7 +657,7 @@ class Parish_Schedule_Generator {
 				}
 			}
 
-			$current_month = wp_date( 'Y-m', strtotime( $current_month . '-01 +1 month' ) );
+			$current_month = ( new DateTimeImmutable( $current_month . '-01', wp_timezone() ) )->modify( '+1 month' )->format( 'Y-m' );
 		}
 
 		return $dates;
@@ -671,13 +690,13 @@ class Parish_Schedule_Generator {
 
 		for ( $i = 0; $i < 4; $i++ ) { // Max 4 months.
 			$date_str  = "{$ord} {$day} of {$current_month}";
-			$timestamp = strtotime( $date_str );
+			$timestamp = ( new DateTimeImmutable( $date_str, wp_timezone() ) )->getTimestamp();
 
 			if ( $timestamp && $timestamp >= $start && $timestamp <= $end ) {
 				$dates[] = $timestamp;
 			}
 
-			$current_month = wp_date( 'Y-m', strtotime( $current_month . '-01 +1 month' ) );
+			$current_month = ( new DateTimeImmutable( $current_month . '-01', wp_timezone() ) )->modify( '+1 month' )->format( 'Y-m' );
 		}
 
 		return $dates;
@@ -699,8 +718,11 @@ class Parish_Schedule_Generator {
 		$start_year = (int) wp_date( 'Y', $start );
 
 		for ( $year = $start_year; $year <= $start_year + 1; $year++ ) {
+			if ( ! checkdate( $month, $day, $year ) ) {
+				continue;
+			}
 			$date_str  = sprintf( '%04d-%02d-%02d', $year, $month, $day );
-			$timestamp = strtotime( $date_str );
+			$timestamp = ( new DateTimeImmutable( $date_str, wp_timezone() ) )->getTimestamp();
 
 			if ( $timestamp && $timestamp >= $start && $timestamp <= $end ) {
 				$dates[] = $timestamp;
@@ -773,6 +795,7 @@ class Parish_Schedule_Generator {
 				'post_type'              => 'parish_mass_time',
 				'posts_per_page'         => 200,
 				'post_status'            => 'publish',
+				'has_password'           => false,
 				'meta_query'             => $meta_query,
 				'no_found_rows'          => true,
 				'update_post_meta_cache' => true,
@@ -783,7 +806,7 @@ class Parish_Schedule_Generator {
 		$event_types = $this->get_event_types();
 
 		foreach ( $posts as $post ) {
-			$recurrence = get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) ?: array();
+			$recurrence = parish_sanitize_recurrence( get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) );
 			$type       = $recurrence['type'] ?? 'weekly';
 
 			if ( 'weekly' !== $type && 'daily' !== $type ) {
@@ -799,9 +822,9 @@ class Parish_Schedule_Generator {
 				$rec_days = $recurrence['days'] ?? array();
 				// If no days specified, default to the day of the week from start datetime
 				if ( empty( $rec_days ) && $start_datetime ) {
-					$ts = strtotime( $start_datetime );
+					$ts = parish_parse_datetime( $start_datetime )?->getTimestamp();
 					if ( $ts ) {
-						$rec_days = array( wp_date( 'l', $ts ) );
+						$rec_days = array( ( new DateTimeImmutable( '@' . $ts ) )->setTimezone( wp_timezone() )->format( 'l' ) );
 					}
 				}
 			}
@@ -812,7 +835,7 @@ class Parish_Schedule_Generator {
 
 			$time = '';
 			if ( $start_datetime ) {
-				$ts = strtotime( $start_datetime );
+				$ts = parish_parse_datetime( $start_datetime )?->getTimestamp();
 				if ( $ts ) {
 					$time = wp_date( 'H:i', $ts );
 				}
@@ -907,6 +930,7 @@ class Parish_Schedule_Generator {
 				'post_type'              => 'parish_mass_time',
 				'posts_per_page'         => 100,
 				'post_status'            => 'publish',
+				'has_password'           => false,
 				'meta_query'             => $meta_query,
 				'no_found_rows'          => true,
 				'update_post_meta_cache' => true,
@@ -917,7 +941,7 @@ class Parish_Schedule_Generator {
 		$event_types = $this->get_event_types();
 
 		foreach ( $posts as $post ) {
-			$recurrence = get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) ?: array();
+			$recurrence = parish_sanitize_recurrence( get_post_meta( $post->ID, 'parish_mass_time_recurrence', true ) );
 			$type       = $recurrence['type'] ?? 'weekly';
 
 			// Include monthly ordinal and yearly as "special".
@@ -933,7 +957,7 @@ class Parish_Schedule_Generator {
 
 			$time = '';
 			if ( $start_datetime ) {
-				$ts = strtotime( $start_datetime );
+				$ts = parish_parse_datetime( $start_datetime )?->getTimestamp();
 				if ( $ts ) {
 					$time = wp_date( 'H:i', $ts );
 				}

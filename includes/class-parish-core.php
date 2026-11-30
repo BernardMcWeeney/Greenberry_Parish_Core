@@ -55,6 +55,14 @@ class Parish_Core {
 			Parish_Block_Bindings::instance();
 		}
 
+		if ( Parish_Newsletter_Designer::is_enabled() ) {
+			Parish_Newsletter_Designer::register();
+		}
+
+		if ( self::is_feature_enabled( 'forms_and_certs' ) ) {
+			Parish_Forms_And_Certs::register();
+		}
+
 		// Auto-title generation from meta.
 		if ( class_exists( 'Parish_Auto_Title' ) ) {
 			Parish_Auto_Title::instance();
@@ -86,7 +94,7 @@ class Parish_Core {
 
 		// Readings API module (liturgical features).
 		if ( class_exists( 'Parish_Readings' ) && self::is_feature_enabled( 'liturgical' ) ) {
-			Parish_Readings::instance();
+			add_action( 'init', array( 'Parish_Readings', 'instance' ), 0 );
 		}
 
 		// Rosary shortcodes.
@@ -235,6 +243,18 @@ class Parish_Core {
 				'description' => __( 'Customize WordPress admin appearance', 'parish-core' ),
 				'icon'        => 'admin-appearance',
 				'has_page'    => false,
+			),
+			'newsletter_designer' => array(
+				'name'        => __( 'Newsletter Designer', 'parish-core' ),
+				'description' => __( 'Design A4 landscape newsletters, print them and save reusable templates.', 'parish-core' ),
+				'icon'        => 'media-document',
+				'has_page'    => false,
+			),
+			'forms_and_certs' => array(
+				'name'        => __( 'Parish Forms and Certs', 'parish-core' ),
+				'description' => __( 'Issue parish certificates and manage public form submissions.', 'parish-core' ),
+				'icon'        => 'feedback',
+				'has_page'    => true,
 			),
 		);
 	}

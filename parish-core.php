@@ -3,7 +3,7 @@
  * Plugin Name: Parish Core
  * Plugin URI: https://github.com/greenberry/parish-core
  * Description: A comprehensive parish management system for Catholic parishes.
- * Version: 15.2.1
+ * Version: 15.4.0
  * Author: Greenberry
  * Author URI: https://greenberry.ie
  * License: GPL v2 or later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PARISH_CORE_VERSION', '15.2.1' );
+define( 'PARISH_CORE_VERSION', '15.4.0' );
 define( 'PARISH_CORE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PARISH_CORE_URL', plugin_dir_url( __FILE__ ) );
 define( 'PARISH_CORE_BASENAME', plugin_basename( __FILE__ ) );
@@ -62,6 +62,8 @@ function parish_core_includes(): void {
 		'class-parish-blocks.php',
 		'class-parish-block-bindings.php',
 		'cpt/class-parish-cpt-templates.php',
+		'class-parish-newsletter-designer.php',
+		'forms/class-parish-forms-and-certs.php',
 		'schedule/class-parish-schedule-generator.php',
 		'class-parish-shortcodes.php',
 		'class-parish-slider.php',
@@ -228,29 +230,38 @@ function parish_sanitize_embed_html( string $html ): string {
 
 	$sanitized = wp_kses( $html, $allowed_html );
 
-	// Validate that iframe src is from trusted domains.
-	if ( preg_match( '/src=["\']([^"\']+)["\']/', $sanitized, $matches ) ) {
-		$src  = $matches[1];
-		$host = wp_parse_url( $src, PHP_URL_HOST );
+	$trusted_hosts = apply_filters(
+		'parish_trusted_embed_hosts',
+		array(
+			'youtube.com',
+			'www.youtube.com',
+			'youtube-nocookie.com',
+			'www.youtube-nocookie.com',
+			'vimeo.com',
+			'player.vimeo.com',
+			'facebook.com',
+			'www.facebook.com',
+			'churchservices.tv',
+			'www.churchservices.tv',
+			'mcnmedia.tv',
+			'www.mcnmedia.tv',
+		)
+	);
 
-		$trusted_hosts = apply_filters(
-			'parish_trusted_embed_hosts',
-			array(
-				'youtube.com',
-				'www.youtube.com',
-				'youtube-nocookie.com',
-				'www.youtube-nocookie.com',
-				'vimeo.com',
-				'player.vimeo.com',
-				'facebook.com',
-				'www.facebook.com',
-				'churchservices.tv',
-				'www.churchservices.tv',
-				'mcnmedia.tv',
-				'www.mcnmedia.tv',
-			)
-		);
-
+	// Parse every iframe: attribute case, quoting, and multiple embeds must not bypass validation.
+	$processor = new WP_HTML_Tag_Processor( $sanitized );
+	$found = false;
+	while ( $processor->next_tag( 'IFRAME' ) ) {
+		$found = true;
+		$src = $processor->get_attribute( 'src' );
+		if ( ! is_string( $src ) || '' === $src ) {
+			return '';
+		}
+		$host = strtolower( (string) wp_parse_url( $src, PHP_URL_HOST ) );
+		$scheme = strtolower( (string) wp_parse_url( $src, PHP_URL_SCHEME ) );
+		if ( ! in_array( $scheme, array( 'https', 'http' ), true ) || '' === $host ) {
+			return '';
+		}
 		$is_trusted = false;
 		foreach ( $trusted_hosts as $trusted ) {
 			if ( $host === $trusted || str_ends_with( $host, '.' . $trusted ) ) {
@@ -258,13 +269,37 @@ function parish_sanitize_embed_html( string $html ): string {
 				break;
 			}
 		}
-
 		if ( ! $is_trusted ) {
 			return '';
 		}
 	}
+	if ( ! $found ) {
+		return '';
+	}
 
 	return $sanitized;
+}
+
+/** Validate a real calendar date, not just its spelling. */
+function parish_is_valid_date( $value ): bool {
+	if ( ! is_string( $value ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts ) ) {
+		return false;
+	}
+	return checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] );
+}
+
+/** Parse stored Mass times in the site timezone, preserving explicit ISO offsets. */
+function parish_parse_datetime( $value ): ?DateTimeImmutable {
+	if ( ! is_string( $value ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?$/', $value ) ) {
+		return null;
+	}
+	try {
+		$date = new DateTimeImmutable( $value, wp_timezone() );
+		$errors = DateTimeImmutable::getLastErrors();
+		return $errors && ( $errors['warning_count'] || $errors['error_count'] ) ? null : $date->setTimezone( wp_timezone() );
+	} catch ( Exception $e ) {
+		return null;
+	}
 }
 
 /**
@@ -333,7 +368,7 @@ function parish_sanitize_recurrence( $value ): array {
 		: 'first';
 
 	// Sanitize ordinal_day
-	$sanitized['ordinal_day'] = isset( $value['ordinal_day'] ) ? ucfirst( strtolower( trim( $value['ordinal_day'] ) ) ) : 'Friday';
+	$sanitized['ordinal_day'] = isset( $value['ordinal_day'] ) && is_string( $value['ordinal_day'] ) ? ucfirst( strtolower( trim( $value['ordinal_day'] ) ) ) : 'Friday';
 	if ( ! in_array( $sanitized['ordinal_day'], PARISH_VALID_WEEKDAYS, true ) ) {
 		$sanitized['ordinal_day'] = 'Friday';
 	}
@@ -348,7 +383,7 @@ function parish_sanitize_recurrence( $value ): array {
 	$sanitized['end_date'] = '';
 	if ( isset( $value['end_date'] ) && is_string( $value['end_date'] ) && ! empty( $value['end_date'] ) ) {
 		// Validate date format Y-m-d
-		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value['end_date'] ) ) {
+		if ( parish_is_valid_date( $value['end_date'] ) ) {
 			$sanitized['end_date'] = sanitize_text_field( $value['end_date'] );
 		}
 	}
@@ -369,7 +404,7 @@ function parish_sanitize_exception_dates( $value ): array {
 
 	$sanitized = array();
 	foreach ( $value as $date ) {
-		if ( is_string( $date ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		if ( is_string( $date ) && parish_is_valid_date( $date ) ) {
 			$sanitized[] = sanitize_text_field( $date );
 		}
 	}
@@ -470,9 +505,9 @@ function parish_core_get_week_start_timestamp( int $timestamp, DateTimeZone $tim
  */
 function parish_core_cleanup_mass_times(): void {
 	$timezone           = wp_timezone();
-	$now                = new DateTime( 'now', $timezone );
+	$now                = new DateTimeImmutable( 'now', $timezone );
 	$today_key          = $now->format( 'Y-m-d' );
-	$current_week_start = parish_core_get_week_start_timestamp( $now->getTimestamp(), $timezone );
+	$current_week_start = $now->setTimestamp( parish_core_get_week_start_timestamp( $now->getTimestamp(), $timezone ) );
 
 	$mass_time_ids = get_posts(
 		array(
@@ -501,7 +536,7 @@ function parish_core_cleanup_mass_times(): void {
 			continue;
 		}
 
-		$event_start = strtotime( $start_datetime );
+		$event_start = parish_parse_datetime( $start_datetime );
 		if ( ! $event_start ) {
 			continue;
 		}
@@ -510,19 +545,19 @@ function parish_core_cleanup_mass_times(): void {
 		if ( $duration_minutes < 1 ) {
 			$duration_minutes = 60;
 		}
-		$event_end = strtotime( '+' . $duration_minutes . ' minutes', $event_start );
+		$event_end = $event_start->getTimestamp() + $duration_minutes * MINUTE_IN_SECONDS;
 
 		// Don't change status until the event has actually ended.
 		if ( $now->getTimestamp() < $event_end ) {
 			continue;
 		}
 
-		$event_week_start = parish_core_get_week_start_timestamp( $event_start, $timezone );
+		$event_week_start = $now->setTimestamp( parish_core_get_week_start_timestamp( $event_start->getTimestamp(), $timezone ) );
 		if ( $current_week_start < $event_week_start ) {
 			continue;
 		}
 
-		$weeks_elapsed = (int) floor( ( $current_week_start - $event_week_start ) / WEEK_IN_SECONDS );
+		$weeks_elapsed = intdiv( $event_week_start->diff( $current_week_start )->days, 7 );
 
 		// Two weeks after event week starts, remove the post.
 		if ( $weeks_elapsed >= 2 ) {
@@ -772,6 +807,8 @@ function parish_core_get_default_settings(): array {
 		'enable_cemeteries'       => true,
 		'enable_groups'           => true,
 		'enable_newsletters'      => true,
+		'enable_newsletter_designer' => false,
+		'enable_forms_and_certs'  => false,
 		'enable_news'             => true,
 		'enable_gallery'          => true,
 		'enable_reflections'      => true,
@@ -877,6 +914,15 @@ function parish_core_get_shortcode_reference(): array {
 		// =========================================================================
 		// PARISH CONTENT SHORTCODES
 		// =========================================================================
+		array(
+			'shortcode'   => '[parish_form]',
+			'name'        => __( 'Public Parish Form', 'parish-core' ),
+			'description' => __( 'Embed a published parish form with Cloudflare Turnstile protection', 'parish-core' ),
+			'type'        => 'shortcode',
+			'attributes'  => array( 'id' => __( 'The ID of the published form', 'parish-core' ) ),
+			'example'     => '[parish_form id="123"]',
+			'feature'     => 'forms_and_certs',
+		),
 		array(
 			'shortcode'   => '[parish_events]',
 			'name'        => __( 'Events List', 'parish-core' ),

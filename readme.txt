@@ -1,10 +1,10 @@
 === Parish Core ===
 Contributors: greenberry
 Tags: parish, catholic, church, mass times, events, liturgical
-Requires at least: 6.5
+Requires at least: 6.6
 Tested up to: 6.7
-Requires PHP: 8.0
-Stable tag: 2.2.0
+Requires PHP: 8.2
+Stable tag: 15.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,6 +110,41 @@ Parish Core provides a complete solution for managing your Catholic parish websi
 7. Use shortcodes in your pages
 
 == Changelog ==
+
+= 15.4.0 =
+* Added Parish Forms and Certs with private certificate templates, shared stationery, PDF printing and email.
+* Added public form shortcodes with Cloudflare Turnstile and a private office inbox.
+
+= 15.3.3 =
+* Added built-in print margins, a bottom-aligned newsletter footer, and a screen-only centre fold guide.
+
+= 15.3.2 =
+* Added a shared default template for new newsletters.
+* Moved Newsletter Templates access to the Gutenberg sidebar and shortened the feature settings grid.
+
+= 15.3.1 =
+* Updated the plugin version for WordPress uploads.
+
+= 15.3.0 =
+* Added the opt-in Newsletter Designer with a landscape A4 Gutenberg layout, Direct Print and reusable newsletter templates.
+* Fixed feature settings saves overwriting the configured readings API key with a masked value.
+* Fixed one-off Mass Time cleanup across daylight-saving changes.
+* Updated the JavaScript development tools to address dependency advisories.
+
+= 15.2.4 =
+* Switched the Catholic readings API base URL to https://api-feed.churchify.org/api/v1/.
+
+= 15.2.3 =
+* Enforced publishing and per-post permissions for Mass Times and parish-wide settings.
+* Prevented protected content and disabled slider drafts from appearing in public output.
+* Hardened iframe validation and rejected malformed REST payloads and calendar dates.
+* Fixed local Mass times and recurring schedules across daylight-saving changes and leap years.
+* Updated development dependencies, rebuilt editor assets, and completed uninstall cleanup.
+
+= 15.2.2 =
+* Fixed Catholic readings refreshes, stale shortcode caches, and the Mass Reading Details URL.
+* Repaired missing endpoint cron jobs and twice-daily scheduling.
+* Preserved the last successful reading on failures and added fetch diagnostics and retry controls.
 
 = 2.2.0 =
 * Added Today's Mass Times widget to dashboard

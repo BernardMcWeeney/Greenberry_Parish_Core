@@ -29,7 +29,7 @@ class Parish_Readings {
 	 *
 	 * @var string
 	 */
-	private string $api_base_url = 'https://catholic-readings-api.app.greenberry.ie/api/v1/';
+	private string $api_base_url = 'https://api-feed.churchify.org/api/v1/';
 
 	/**
 	 * Cache duration in seconds (24 hours).
@@ -165,6 +165,7 @@ class Parish_Readings {
 	 */
 	private function __construct() {
 		$this->setup_endpoints();
+		$this->register_endpoint_actions();
 
 		// Register shortcodes.
 		add_action( 'init', array( $this, 'register_shortcodes' ) );
@@ -221,7 +222,7 @@ class Parish_Readings {
 			),
 			'mass_reading_details' => array(
 				'name'      => __( 'Mass Reading Details', 'parish-core' ),
-				'path'      => 'content/mass_reading_details',
+				'path'      => 'mass_reading_details',
 				'shortcode' => 'mass_reading_details',
 				'schedule'  => 'daily',
 			),
@@ -294,34 +295,20 @@ class Parish_Readings {
 		// Get per-endpoint schedules from settings.
 		$schedules = json_decode( Parish_Core::get_setting( 'readings_schedules', '{}' ), true ) ?: array();
 
-		// Always register action callbacks (they don't persist between requests).
-		$this->register_endpoint_actions( $schedules );
-
-		// Create a hash of current schedule configuration to detect changes.
-		$current_config_hash = md5( wp_json_encode( $schedules ) );
+		// Include the scheduler revision and timezone to migrate existing events on update.
+		$current_config_hash = md5( '2|' . wp_timezone_string() . wp_json_encode( $schedules ) );
 		$stored_config_hash  = get_option( 'parish_readings_schedule_hash', '' );
 
 		// Check if the global cron hook is scheduled.
 		$hook                  = 'parish_fetch_readings_cron';
 		$global_hook_scheduled = wp_next_scheduled( $hook );
 
-		// Force reschedule if: config changed OR global hook is missing.
-		$needs_reschedule = ( $current_config_hash !== $stored_config_hash ) || ! $global_hook_scheduled;
-
-		if ( $needs_reschedule ) {
-			// Schedule each endpoint with its specific configuration.
-			foreach ( array_keys( $this->endpoints ) as $endpoint ) {
-				$schedule_config = $schedules[ $endpoint ] ?? array(
-					'schedule' => 'daily_once',
-					'time'     => '05:00',
-				);
-
-				$this->schedule_endpoint( $endpoint, $schedule_config );
-			}
-
-			// Update stored hash.
-			update_option( 'parish_readings_schedule_hash', $current_config_hash );
+		// Check every endpoint even when the settings hash and global job are intact.
+		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
+			$config = $schedules[ $endpoint ] ?? array( 'schedule' => 'daily_once' );
+			$this->schedule_endpoint( $endpoint, $config, $current_config_hash !== $stored_config_hash );
 		}
+		update_option( 'parish_readings_schedule_hash', $current_config_hash );
 
 		// Schedule the global cron hook for fetch_all_readings() - ensure it's always scheduled.
 		if ( ! $global_hook_scheduled ) {
@@ -345,31 +332,12 @@ class Parish_Readings {
 	/**
 	 * Register action callbacks for all endpoint cron hooks.
 	 * This must run on every request as callbacks don't persist.
-	 *
-	 * @param array $schedules Per-endpoint schedule configuration.
 	 */
-	private function register_endpoint_actions( array $schedules ): void {
+	private function register_endpoint_actions(): void {
 		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
-			$schedule_config = $schedules[ $endpoint ] ?? array( 'schedule' => 'daily_once' );
-			$schedule_type   = $schedule_config['schedule'] ?? 'daily_once';
-			$hook            = "parish_fetch_{$endpoint}";
-
-			if ( 'daily_twice' === $schedule_type ) {
-				// Register actions for each time slot.
-				$times = $schedule_config['times'] ?? array( '05:00', '17:00' );
-				foreach ( array_keys( $times ) as $idx ) {
-					$hook_with_idx = $hook . '_' . $idx;
-					add_action(
-						$hook_with_idx,
-						function () use ( $endpoint ) {
-							$this->fetch_endpoint( $endpoint );
-						}
-					);
-				}
-			} else {
-				// Single action for other schedule types.
+			foreach ( array( '', '_0', '_1' ) as $suffix ) {
 				add_action(
-					$hook,
+					"parish_fetch_{$endpoint}{$suffix}",
 					function () use ( $endpoint ) {
 						$this->fetch_endpoint( $endpoint );
 					}
@@ -404,39 +372,66 @@ class Parish_Readings {
 	 *
 	 * @param string $endpoint Endpoint key.
 	 * @param array  $config   Schedule configuration.
+	 * @param bool   $force    Replace healthy jobs as well as missing or obsolete jobs.
 	 */
-	public function schedule_endpoint( string $endpoint, array $config ): void {
-		$hook = "parish_fetch_{$endpoint}";
+	public function schedule_endpoint( string $endpoint, array $config, bool $force = true ): void {
+		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
+			return;
+		}
 
-		// Clear existing schedules for this endpoint.
-		wp_clear_scheduled_hook( $hook );
-
+		$hook          = "parish_fetch_{$endpoint}";
 		$schedule_type = $config['schedule'] ?? 'daily_once';
-		$timezone      = wp_timezone();
+		if ( ! isset( $this->schedule_options[ $schedule_type ] ) ) {
+			$schedule_type = 'daily_once';
+		}
+		$timezone = wp_timezone();
+		$events   = array();
 
 		switch ( $schedule_type ) {
 			case 'daily_once':
 				$time     = $config['time'] ?? '05:00';
 				$next_run = $this->calculate_next_daily_run( $time, $timezone );
-				wp_schedule_event( $next_run->getTimestamp(), 'daily', $hook );
+				$events[ $hook ] = array( $next_run->getTimestamp(), 'daily' );
 				break;
 
 			case 'daily_twice':
 				$times = $config['times'] ?? array( '05:00', '17:00' );
+				$times = is_array( $times ) && 2 === count( $times ) ? array_values( $times ) : array( '05:00', '17:00' );
 				foreach ( $times as $idx => $time ) {
 					$hook_with_idx = $hook . '_' . $idx;
-					wp_clear_scheduled_hook( $hook_with_idx );
 					$next_run = $this->calculate_next_daily_run( $time, $timezone );
-					wp_schedule_event( $next_run->getTimestamp(), 'twicedaily', $hook_with_idx );
+					// Each of the two chosen times runs once per day.
+					$events[ $hook_with_idx ] = array( $next_run->getTimestamp(), 'daily' );
 				}
 				break;
 
 			case 'every_6_hours':
 			case 'every_4_hours':
 				$start    = $config['start_time'] ?? '00:00';
-				$next_run = $this->calculate_next_daily_run( $start, $timezone );
-				wp_schedule_event( $next_run->getTimestamp(), $schedule_type, $hook );
+				$start    = preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $start ) ? $start : '00:00';
+				$next_run = new DateTime( "today {$start}", $timezone );
+				$interval = $this->schedule_options[ $schedule_type ]['interval'];
+				while ( $next_run->getTimestamp() <= time() ) {
+					$next_run->setTimestamp( $next_run->getTimestamp() + $interval );
+				}
+				$events[ $hook ] = array( $next_run->getTimestamp(), $schedule_type );
 				break;
+		}
+
+		foreach ( array( $hook, $hook . '_0', $hook . '_1' ) as $event_hook ) {
+			$existing = wp_get_scheduled_event( $event_hook );
+			if ( ! isset( $events[ $event_hook ] ) ) {
+				if ( $existing ) {
+					wp_clear_scheduled_hook( $event_hook );
+				}
+				continue;
+			}
+			list( $timestamp, $recurrence ) = $events[ $event_hook ];
+			if ( $existing && ! $force && $existing->schedule === $recurrence ) {
+				continue;
+			}
+			wp_clear_scheduled_hook( $event_hook );
+			wp_schedule_event( $timestamp, $recurrence, $event_hook );
 		}
 	}
 
@@ -448,6 +443,7 @@ class Parish_Readings {
 	 * @return DateTime Next run datetime.
 	 */
 	private function calculate_next_daily_run( string $time, DateTimeZone $timezone ): DateTime {
+		$time   = preg_match( '/^(?:[01]\d|2[0-3]):[0-5]\d$/', $time ) ? $time : '05:00';
 		$now    = new DateTime( 'now', $timezone );
 		$target = new DateTime( "today {$time}", $timezone );
 
@@ -464,27 +460,20 @@ class Parish_Readings {
 	public function fetch_all_readings(): array {
 		$api_key = Parish_Core::get_setting( 'readings_api_key', '' );
 		$results = array();
+		$failed  = array();
 
 		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
-			$config = $this->endpoints[ $endpoint ];
-
-			// Skip endpoints that require API key if not set.
-			if ( empty( $api_key ) && ! isset( $config['base_url'] ) ) {
-				continue;
-			}
-
-			// Local endpoints use local calculation (no API key required).
-			if ( ! empty( $config['local'] ) ) {
-				$result = $this->fetch_liturgy_day_endpoint( $endpoint );
-			} else {
-				$result = $this->fetch_endpoint( $endpoint, $api_key );
-			}
-
+			$result = $this->fetch_endpoint( $endpoint, $api_key );
 			$results[ $endpoint ] = $result;
+			if ( empty( $result['success'] ) ) {
+				$failed[] = $this->endpoints[ $endpoint ]['name'];
+			}
 		}
 
 		return array(
-			'success' => true,
+			'success' => empty( $failed ),
+			'message' => empty( $failed ) ? __( 'All readings fetched successfully.', 'parish-core' ) :
+				sprintf( __( 'Could not update: %s. See each endpoint for the error.', 'parish-core' ), implode( ', ', $failed ) ),
 			'results' => $results,
 		);
 	}
@@ -549,6 +538,7 @@ class Parish_Readings {
 		// Store in options and transient cache.
 		update_option( "{$endpoint}_content", $data );
 		update_option( "{$endpoint}_last_fetch", current_time( 'mysql' ) );
+		update_option( "{$endpoint}_last_fetch_timestamp", time(), false );
 		set_transient( "{$endpoint}_cache", $data, $this->cache_duration );
 
 		return array(
@@ -632,7 +622,44 @@ class Parish_Readings {
 			$api_key = Parish_Core::get_setting( 'readings_api_key', '' );
 		}
 
-		if ( empty( $api_key ) ) {
+		// Prevent cron, manual requests, and shortcode recovery from fetching concurrently.
+		$lock_key = "parish_readings_{$endpoint}_lock";
+		$lock     = (int) get_option( $lock_key, 0 );
+		if ( $lock && $lock < time() ) {
+			delete_option( $lock_key );
+		}
+		if ( ! add_option( $lock_key, time() + MINUTE_IN_SECONDS, '', false ) ) {
+			return array( 'success' => false, 'message' => __( 'A fetch is already in progress. Please try again shortly.', 'parish-core' ) );
+		}
+
+		try {
+			update_option( "{$endpoint}_last_attempt", current_time( 'mysql' ), false );
+			update_option( "{$endpoint}_last_attempt_timestamp", time(), false );
+			$result = $this->fetch_remote_endpoint( $endpoint, trim( $api_key ) );
+			if ( empty( $result['success'] ) ) {
+				// HTTP errors can contain the request URL. Never expose the API key.
+				$message = $result['message'];
+				if ( '' !== trim( $api_key ) ) {
+					$message = str_replace( array( trim( $api_key ), rawurlencode( trim( $api_key ) ), urlencode( trim( $api_key ) ) ), '[redacted]', $message );
+				}
+				$result['message'] = sanitize_text_field( $message );
+				update_option( "{$endpoint}_last_error", $result['message'], false );
+			} else {
+				delete_option( "{$endpoint}_last_error" );
+			}
+			return $result;
+		} finally {
+			delete_option( $lock_key );
+		}
+	}
+
+	/**
+	 * Request and validate remote data before replacing the last successful reading.
+	 */
+	private function fetch_remote_endpoint( string $endpoint, string $api_key ): array {
+		$config       = $this->endpoints[ $endpoint ];
+		$requires_key = ! isset( $config['base_url'] );
+		if ( $requires_key && '' === $api_key ) {
 			return array(
 				'success' => false,
 				'message' => __( 'API key not configured.', 'parish-core' ),
@@ -650,10 +677,8 @@ class Parish_Readings {
 			'timeout' => 30,
 		);
 
-		// Add API key.
-		if ( strpos( $base_url, 'inadiutorium' ) !== false ) {
-			$url = add_query_arg( 'apikey', $api_key, $url );
-		} else {
+		// Authenticate only with the Catholic Readings API, not the free calendar API.
+		if ( $requires_key ) {
 			$args['headers']['Authorization'] = 'Bearer ' . $api_key;
 			$url = add_query_arg( 'api_key', $api_key, $url );
 		}
@@ -668,26 +693,34 @@ class Parish_Readings {
 		}
 
 		$code = wp_remote_retrieve_response_code( $response );
+		$body = wp_remote_retrieve_body( $response );
+		$data = json_decode( $body, true );
 		if ( $code !== 200 ) {
+			$detail = is_array( $data ) ? ( $data['error'] ?? $data['message'] ?? '' ) : '';
 			return array(
 				'success' => false,
-				'message' => sprintf( __( 'API returned status %d', 'parish-core' ), $code ),
+				'message' => sprintf( __( 'API returned status %d.', 'parish-core' ), $code ) . ( is_string( $detail ) && '' !== $detail ? ' ' . $detail : '' ),
 			);
 		}
 
-		$body = wp_remote_retrieve_body( $response );
-		$data = json_decode( $body, true );
-
-		if ( json_last_error() !== JSON_ERROR_NONE ) {
+		if ( json_last_error() !== JSON_ERROR_NONE || ! is_array( $data ) ) {
 			return array(
 				'success' => false,
 				'message' => __( 'Invalid JSON response.', 'parish-core' ),
 			);
 		}
 
+		if ( ! empty( $data['error'] ) || ( isset( $data['success'] ) && false === $data['success'] ) ) {
+			return array( 'success' => false, 'message' => __( 'The API returned an error instead of readings.', 'parish-core' ) );
+		}
+		if ( $requires_key && ! $this->has_reading_content( $endpoint, $data ) ) {
+			return array( 'success' => false, 'message' => __( 'The API response did not contain usable reading content.', 'parish-core' ) );
+		}
+
 		// Store in options and transient cache.
 		update_option( "{$endpoint}_content", $data );
 		update_option( "{$endpoint}_last_fetch", current_time( 'mysql' ) );
+		update_option( "{$endpoint}_last_fetch_timestamp", time(), false );
 		set_transient( "{$endpoint}_cache", $data, $this->cache_duration );
 
 		return array(
@@ -698,17 +731,77 @@ class Parish_Readings {
 	}
 
 	/**
+	 * Validate the content shapes consumed by the Catholic reading formatters.
+	 */
+	private function has_reading_content( string $endpoint, array $data ): bool {
+		foreach ( array( 'content', 'text' ) as $field ) {
+			if ( isset( $data[ $field ] ) && is_string( $data[ $field ] ) && '' !== trim( $data[ $field ] ) ) {
+				return true;
+			}
+		}
+		if ( 'mass_reading_details' === $endpoint ) {
+			$content = $data['content'] ?? $data;
+			if ( is_array( $content ) ) {
+				foreach ( array( 'first_reading', 'psalm', 'second_reading', 'gospel_acclamation', 'gospel' ) as $field ) {
+					if ( isset( $content[ $field ] ) && is_string( $content[ $field ] ) && '' !== trim( $content[ $field ] ) ) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * A stored option is a fallback, not an indefinitely fresh cache.
+	 */
+	private function is_reading_stale( string $endpoint ): bool {
+		$last_fetch = $this->get_last_fetch( $endpoint );
+		if ( ! $last_fetch ) {
+			return true;
+		}
+		$timestamp = (int) get_option( "{$endpoint}_last_fetch_timestamp", 0 );
+		if ( ! $timestamp ) {
+			try {
+				$timestamp = ( new DateTimeImmutable( $last_fetch, wp_timezone() ) )->getTimestamp();
+			} catch ( Exception $e ) {
+				return true;
+			}
+		}
+		$schedules = json_decode( Parish_Core::get_setting( 'readings_schedules', '{}' ), true ) ?: array();
+		$type      = $schedules[ $endpoint ]['schedule'] ?? 'daily_once';
+		$intervals = array( 'daily_once' => DAY_IN_SECONDS, 'daily_twice' => 12 * HOUR_IN_SECONDS, 'every_6_hours' => 6 * HOUR_IN_SECONDS, 'every_4_hours' => 4 * HOUR_IN_SECONDS );
+		return wp_date( 'Y-m-d', $timestamp ) !== wp_date( 'Y-m-d' ) || time() - $timestamp >= ( $intervals[ $type ] ?? DAY_IN_SECONDS );
+	}
+
+	/**
 	 * Get reading data.
 	 *
 	 * @param string $endpoint Endpoint key.
+	 * @param bool   $refresh  Recover overdue Catholic readings. Disable for status-only reads.
 	 */
-	public function get_reading( string $endpoint ): ?array {
+	public function get_reading( string $endpoint, bool $refresh = true ): ?array {
+		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
+			return null;
+		}
 		// Try transient first.
 		$data = get_transient( "{$endpoint}_cache" );
 
 		if ( false === $data ) {
 			// Fall back to stored option.
 			$data = get_option( "{$endpoint}_content", null );
+		}
+
+		$config = $this->endpoints[ $endpoint ];
+		if ( $refresh && empty( $config['local'] ) && ! isset( $config['base_url'] ) &&
+			( ! is_array( $data ) || ! $this->has_reading_content( $endpoint, $data ) || $this->is_reading_stale( $endpoint ) ) ) {
+			$last_attempt = (int) get_option( "{$endpoint}_last_attempt_timestamp", 0 );
+			if ( time() - $last_attempt >= 5 * MINUTE_IN_SECONDS ) {
+				$result = $this->fetch_endpoint( $endpoint );
+				if ( ! empty( $result['success'] ) ) {
+					$data = get_option( "{$endpoint}_content", null );
+				}
+			}
 		}
 
 		return is_array( $data ) ? $data : null;
@@ -750,20 +843,20 @@ class Parish_Readings {
 			'format'      => 'full',
 		), $atts, $tag );
 
-		// Check output cache first.
+		// Refresh overdue data before checking HTML, so output caching cannot prevent recovery.
+		$data = $this->get_reading( $endpoint );
+		$config = $this->endpoints[ $endpoint ];
+		if ( empty( $data ) && ( ! empty( $config['local'] ) || isset( $config['base_url'] ) ) ) {
+			$this->fetch_endpoint( $endpoint );
+			$data = $this->get_reading( $endpoint, false );
+		}
+
+		// Tie every shortcode variant to its data, including two fetches in the same second.
 		$today     = wp_date( 'Y-m-d' );
-		$cache_key = 'parish_reading_' . $endpoint . '_' . md5( $today . wp_json_encode( $atts ) );
+		$cache_key = 'parish_reading_' . $endpoint . '_' . md5( $today . wp_json_encode( $atts ) . wp_json_encode( $data ) );
 		$cached    = get_transient( $cache_key );
 		if ( false !== $cached ) {
 			return $cached;
-		}
-
-		$data = $this->get_reading( $endpoint );
-
-		if ( empty( $data ) ) {
-			// Try to fetch if data is not available.
-			$this->fetch_endpoint( $endpoint );
-			$data = $this->get_reading( $endpoint );
 		}
 
 		if ( empty( $data ) ) {
@@ -817,10 +910,10 @@ class Parish_Readings {
 	private function format_generic_reading( array $data ): string {
 		$content = '';
 
-		if ( isset( $data['content'] ) ) {
-			$content = is_string( $data['content'] ) ? $data['content'] : '';
-		} elseif ( isset( $data['text'] ) ) {
-			$content = is_string( $data['text'] ) ? $data['text'] : '';
+		if ( isset( $data['content'] ) && is_string( $data['content'] ) && '' !== trim( $data['content'] ) ) {
+			$content = $data['content'];
+		} elseif ( isset( $data['text'] ) && is_string( $data['text'] ) ) {
+			$content = $data['text'];
 		}
 
 		if ( empty( $content ) ) {
@@ -853,11 +946,13 @@ class Parish_Readings {
 			'gospel'             => __( 'Gospel', 'parish-core' ),
 		);
 
-		$html  = '<div class="parish-readings-content parish-mass-readings">';
-		$html .= '<div class="readings-rows">';
+		$has_sections = false;
+		$html         = '<div class="parish-readings-content parish-mass-readings">';
+		$html        .= '<div class="readings-rows">';
 
 		foreach ( $sections as $key => $label ) {
-			if ( ! empty( $content[ $key ] ) ) {
+			if ( ! empty( $content[ $key ] ) && is_string( $content[ $key ] ) ) {
+				$has_sections = true;
 				$html .= '<p class="reading-row">';
 				$html .= '<strong class="reading-label">' . esc_html( $label ) . '</strong>';
 				$html .= '<span class="reading-sep">: </span>';
@@ -869,7 +964,7 @@ class Parish_Readings {
 		$html .= '</div>';
 		$html .= '</div>';
 
-		return $html;
+		return $has_sections ? $html : $this->format_generic_reading( $data );
 	}
 
 
@@ -1597,7 +1692,7 @@ class Parish_Readings {
 
 		foreach ( $this->endpoints as $key => $config ) {
 			$last_fetch = $this->get_last_fetch( $key );
-			$has_data   = null !== $this->get_reading( $key );
+			$has_data   = ! empty( $this->get_reading( $key, false ) );
 
 			// Determine if this is a local endpoint (no API key required).
 			$is_local = ! empty( $config['local'] );
@@ -1607,9 +1702,12 @@ class Parish_Readings {
 				'shortcode'    => '[' . $config['shortcode'] . ']',
 				'schedule'     => $config['schedule'],
 				'last_fetch'   => $last_fetch,
+				'last_attempt' => get_option( "{$key}_last_attempt", null ),
+				'last_error'   => get_option( "{$key}_last_error", null ),
+				'is_stale'     => ! $has_data || $this->is_reading_stale( $key ),
 				'has_data'     => $has_data,
 				'fetchable'    => true,
-				'requires_key' => ! $is_local,
+				'requires_key' => ! $is_local && ! isset( $config['base_url'] ),
 				'local'        => $is_local,
 			);
 		}
@@ -1675,7 +1773,7 @@ class Parish_Readings {
 		$status['global'] = array(
 			'hook'       => $global_hook,
 			'scheduled'  => (bool) $global_next_run,
-			'next_run'   => $global_next_run ? gmdate( 'Y-m-d H:i:s', $global_next_run ) : null,
+			'next_run'   => $global_next_run ? wp_date( 'Y-m-d H:i:s', $global_next_run ) : null,
 			'recurrence' => 'daily',
 		);
 
@@ -1692,22 +1790,28 @@ class Parish_Readings {
 			$endpoint_status = array(
 				'hook'          => $hook,
 				'scheduled'     => (bool) $next_run,
-				'next_run'      => $next_run ? gmdate( 'Y-m-d H:i:s', $next_run ) : null,
+				'next_run'      => $next_run ? wp_date( 'Y-m-d H:i:s', $next_run ) : null,
 				'schedule_type' => $schedule_type,
 			);
 
 			// Check indexed hooks for daily_twice.
 			if ( 'daily_twice' === $schedule_type ) {
 				$endpoint_status['indexed_hooks'] = array();
+				$next_runs = array();
 				foreach ( array( 0, 1 ) as $idx ) {
 					$indexed_hook = "{$hook}_{$idx}";
 					$indexed_next = wp_next_scheduled( $indexed_hook );
 					$endpoint_status['indexed_hooks'][ $idx ] = array(
 						'hook'      => $indexed_hook,
 						'scheduled' => (bool) $indexed_next,
-						'next_run'  => $indexed_next ? gmdate( 'Y-m-d H:i:s', $indexed_next ) : null,
+						'next_run'  => $indexed_next ? wp_date( 'Y-m-d H:i:s', $indexed_next ) : null,
 					);
+					if ( $indexed_next ) {
+						$next_runs[] = $indexed_next;
+					}
 				}
+				$endpoint_status['scheduled'] = 2 === count( $next_runs );
+				$endpoint_status['next_run'] = $next_runs ? wp_date( 'Y-m-d H:i:s', min( $next_runs ) ) : null;
 			}
 
 			$status['endpoints'][ $endpoint ] = $endpoint_status;
@@ -1715,7 +1819,7 @@ class Parish_Readings {
 
 		// Add hash info for debugging.
 		$status['config_hash'] = array(
-			'current' => md5( wp_json_encode( $schedules ) ),
+			'current' => md5( '2|' . wp_timezone_string() . wp_json_encode( $schedules ) ),
 			'stored'  => get_option( 'parish_readings_schedule_hash', '' ),
 		);
 
@@ -1729,54 +1833,10 @@ class Parish_Readings {
 	 * @return array Results of rescheduling.
 	 */
 	public function force_reschedule_cron(): array {
-		$results = array();
-
-		// Clear the stored hash to force rescheduling.
 		delete_option( 'parish_readings_schedule_hash' );
+		wp_clear_scheduled_hook( 'parish_fetch_readings_cron' );
+		$this->schedule_cron();
 
-		// Clear and reschedule global hook.
-		$global_hook = 'parish_fetch_readings_cron';
-		wp_clear_scheduled_hook( $global_hook );
-
-		$timezone  = wp_timezone();
-		$now       = new DateTime( 'now', $timezone );
-		$next_run  = new DateTime( 'tomorrow 05:00:00', $timezone );
-		$today_5am = new DateTime( 'today 05:00:00', $timezone );
-		if ( $now < $today_5am ) {
-			$next_run = $today_5am;
-		}
-
-		$scheduled = wp_schedule_event( $next_run->getTimestamp(), 'daily', $global_hook );
-		$results['global'] = array(
-			'hook'      => $global_hook,
-			'scheduled' => false !== $scheduled,
-			'next_run'  => $next_run->format( 'Y-m-d H:i:s' ),
-		);
-
-		// Reschedule per-endpoint hooks.
-		$schedules = json_decode( Parish_Core::get_setting( 'readings_schedules', '{}' ), true ) ?: array();
-
-		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
-			$schedule_config = $schedules[ $endpoint ] ?? array(
-				'schedule' => 'daily_once',
-				'time'     => '05:00',
-			);
-
-			$this->schedule_endpoint( $endpoint, $schedule_config );
-
-			$hook     = "parish_fetch_{$endpoint}";
-			$next_run = wp_next_scheduled( $hook );
-
-			$results['endpoints'][ $endpoint ] = array(
-				'hook'      => $hook,
-				'scheduled' => (bool) $next_run,
-				'next_run'  => $next_run ? gmdate( 'Y-m-d H:i:s', $next_run ) : null,
-			);
-		}
-
-		// Update stored hash.
-		update_option( 'parish_readings_schedule_hash', md5( wp_json_encode( $schedules ) ) );
-
-		return $results;
+		return $this->get_cron_status();
 	}
 }

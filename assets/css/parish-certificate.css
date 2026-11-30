@@ -1,0 +1,82 @@
+@page { margin: 13mm; }
+
+body {
+	margin: 0;
+	color: #23262b;
+	font: 11pt/1.5 'DejaVu Serif', serif;
+}
+
+.certificate {
+	border: 3pt double #80673f;
+	padding: 11mm 12mm;
+}
+
+.certificate-portrait { min-height: 244mm; }
+
+.certificate-header {
+	text-align: center;
+	padding-bottom: 4mm;
+	border-bottom: .6pt solid #b39a6d;
+}
+
+.certificate-cross {
+	color: #80673f;
+	font: 24pt 'DejaVu Sans', sans-serif;
+	line-height: 1;
+	margin: 0 0 3mm;
+}
+
+.certificate-parish {
+	font-size: 15pt;
+	font-weight: bold;
+}
+
+.certificate-diocese {
+	margin-top: 1mm;
+	color: #4e4e53;
+	font-size: 10pt;
+}
+
+.certificate h1 {
+	text-align: center;
+	font-size: 21pt;
+	line-height: 1.18;
+	color: #293141;
+	margin: 5mm 0 6mm;
+}
+
+.certificate-body { margin-bottom: 6mm; }
+.certificate-body p { margin: 0 0 2.6mm; overflow-wrap: break-word; }
+.certificate-body h2 { font-size: 14pt; margin: 4mm 0 2mm; }
+.certificate-body h3 { font-size: 12pt; margin: 3mm 0 1mm; }
+.certificate-body hr { border: 0; border-top: .6pt solid #b39a6d; }
+.certificate-body .has-text-align-center { text-align: center; }
+.certificate-body .has-text-align-right { text-align: right; }
+.certificate-body .wp-block-columns { display: table; width: 100%; table-layout: fixed; }
+.certificate-body .wp-block-column { display: table-cell; width: auto; padding-right: 4mm; vertical-align: top; }
+.certificate-body table { border-collapse: collapse; width: 100%; }
+.certificate-body td, .certificate-body th { border: .5pt solid #b39a6d; padding: 1mm 2mm; }
+
+.certificate-footer {
+	border-top: .6pt solid #b39a6d;
+	page-break-inside: avoid;
+}
+
+.certificate-signatures { width: 100%; margin: 4mm 0 0; }
+.certificate-signatures td:first-child { width: 65%; vertical-align: bottom; }
+.certificate-signatures td:last-child { text-align: right; }
+.certificate-signature { width: 80%; border-top: .6pt solid #5f5950; margin: 10mm 0 0; padding-top: 1mm; font-size: 9pt; }
+.certificate-seal { display: inline-block; min-width: 21mm; border: .6pt solid #b39a6d; text-align: center; padding: 8mm 2mm; font-size: 8pt; color: #4e4e53; }
+.certificate-address, .certificate-preview { text-align: center; font-size: 9pt; margin: 4mm 0 0; }
+.certificate-preview { color: #904524; font-weight: bold; }
+
+.certificate-landscape { min-height: 165mm; padding: 7mm 11mm; font-size: 10.5pt; line-height: 1.35; }
+.certificate-landscape .certificate-header { padding-bottom: 2mm; }
+.certificate-landscape .certificate-cross { font-size: 19pt; margin-bottom: 1mm; }
+.certificate-landscape h1 { font-size: 19pt; margin: 3mm 0 3mm; }
+.certificate-landscape .certificate-body { margin-bottom: 3mm; }
+.certificate-landscape .certificate-body p { margin-bottom: 2mm; }
+.certificate-landscape .certificate-signatures { margin-top: 2mm; }
+.certificate-landscape .certificate-signature { margin-top: 6mm; }
+.certificate-landscape .certificate-seal { padding: 4mm 2mm; }
+.certificate-landscape .certificate-address, .certificate-landscape .certificate-preview { margin-top: 2mm; }

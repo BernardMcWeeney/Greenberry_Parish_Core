@@ -91,7 +91,7 @@ class Parish_Slider {
 	 * Constructor.
 	 */
 	private function __construct() {
-		$this->setup_dynamic_sources();
+		add_action( 'init', array( $this, 'setup_dynamic_sources' ), 0 );
 
 		// Register shortcode.
 		add_shortcode( 'parish_slider', array( $this, 'render_slider' ) );
@@ -104,7 +104,7 @@ class Parish_Slider {
 	 * Setup dynamic slide source configurations.
 	 * Includes all CPT sources plus liturgical sources.
 	 */
-	private function setup_dynamic_sources(): void {
+	public function setup_dynamic_sources(): void {
 		$this->dynamic_sources = array(
 			// === LITURGICAL SOURCES ===
 			'feast_day' => array(
@@ -721,6 +721,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_reflection',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -756,6 +757,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_newsletter',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -787,6 +789,7 @@ class Parish_Slider {
 			'post_type'      => 'post',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -859,6 +862,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_death_notice',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -890,6 +894,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_baptism',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -921,6 +926,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_wedding',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -952,6 +958,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_church',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 			'orderby'        => 'rand',
 		) );
 
@@ -985,6 +992,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_school',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 			'orderby'        => 'rand',
 		) );
 
@@ -1018,6 +1026,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_group',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 			'orderby'        => 'rand',
 		) );
 
@@ -1051,6 +1060,7 @@ class Parish_Slider {
 			'post_type'      => 'parish_gallery',
 			'posts_per_page' => 1,
 			'post_status'    => 'publish',
+			'has_password' => false,
 		) );
 
 		if ( empty( $posts ) ) {
@@ -1103,6 +1113,7 @@ class Parish_Slider {
 			'post_type'              => 'parish_prayer',
 			'posts_per_page'         => 1,
 			'post_status'            => 'publish',
+			'has_password' => false,
 			'orderby'                => 'ID',
 			'order'                  => 'ASC',
 			'offset'                 => $offset,

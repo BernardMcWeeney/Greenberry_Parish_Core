@@ -78,14 +78,20 @@ class Parish_Feast_Days {
 				'permission_callback' => '__return_true',
 				'args'                => array(
 					'year'  => array(
+						'minimum' => 1900,
+						'maximum' => 2100,
 						'type'              => 'integer',
 						'default'           => (int) wp_date( 'Y' ),
 						'sanitize_callback' => 'absint',
+						'validate_callback' => 'rest_validate_request_arg',
 					),
 					'month' => array(
+						'minimum' => 1,
+						'maximum' => 12,
 						'type'              => 'integer',
 						'default'           => (int) wp_date( 'n' ),
 						'sanitize_callback' => 'absint',
+						'validate_callback' => 'rest_validate_request_arg',
 					),
 				),
 			)
@@ -98,13 +104,16 @@ class Parish_Feast_Days {
 				'methods'             => 'POST',
 				'callback'            => array( $this, 'rest_sync_feast_days' ),
 				'permission_callback' => function () {
-					return current_user_can( 'edit_posts' );
+					return current_user_can( 'edit_others_posts' ) && current_user_can( 'publish_posts' );
 				},
 				'args'                => array(
 					'months_ahead' => array(
+						'minimum' => 1,
+						'maximum' => 12,
 						'type'              => 'integer',
 						'default'           => 3,
 						'sanitize_callback' => 'absint',
+						'validate_callback' => 'rest_validate_request_arg',
 					),
 				),
 			)
@@ -129,7 +138,7 @@ class Parish_Feast_Days {
 
 		if ( $sync_enabled ) {
 			if ( ! wp_next_scheduled( 'parish_sync_feast_days' ) ) {
-				wp_schedule_event( strtotime( 'tomorrow 02:00:00' ), 'daily', 'parish_sync_feast_days' );
+				wp_schedule_event( ( new DateTimeImmutable( 'tomorrow 02:00:00', wp_timezone() ) )->getTimestamp(), 'daily', 'parish_sync_feast_days' );
 			}
 		} else {
 			// Unschedule if sync is disabled.
@@ -167,6 +176,9 @@ class Parish_Feast_Days {
 	 * @return array|null Feast day data or null on error.
 	 */
 	public function fetch_feast_day( string $date ): ?array {
+		if ( ! parish_is_valid_date( $date ) ) {
+			return null;
+		}
 		$cache_key = 'parish_feast_' . $date;
 		$cached    = get_transient( $cache_key );
 
@@ -217,6 +229,9 @@ class Parish_Feast_Days {
 	 * @return array Array of feast days.
 	 */
 	public function fetch_month( int $year, int $month ): array {
+		if ( $year < 1900 || $year > 2100 || $month < 1 || $month > 12 ) {
+			return array();
+		}
 		$cache_key = sprintf( 'parish_feasts_%d_%02d', $year, $month );
 		$cached    = get_transient( $cache_key );
 
@@ -539,7 +554,7 @@ class Parish_Feast_Days {
 			return array( 'error' => 'Events post type not available.' );
 		}
 
-		$months_ahead = max( 1, $months_ahead );
+		$months_ahead = min( 12, max( 1, $months_ahead ) );
 
 		$results = array(
 			'created'  => 0,
@@ -773,6 +788,9 @@ class Parish_Feast_Days {
 	 */
 	public function rest_get_feast_day( \WP_REST_Request $request ): \WP_REST_Response {
 		$date = $request->get_param( 'date' );
+		if ( ! parish_is_valid_date( $date ) ) {
+			return new \WP_REST_Response( array( 'error' => 'Invalid calendar date.' ), 400 );
+		}
 
 		$feast_data = $this->fetch_feast_day( $date );
 

@@ -111,6 +111,7 @@ class Parish_Sacrament_Events_Block {
 			'post_type'      => 'parish_event',
 			'posts_per_page' => $limit,
 			'post_status'    => 'publish',
+			'has_password' => false,
 			'meta_query'     => array(
 				array(
 					'key'     => 'parish_event_date',

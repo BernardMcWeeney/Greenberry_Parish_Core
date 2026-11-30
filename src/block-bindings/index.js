@@ -143,7 +143,7 @@ const normalizeValueForMeta = ( value ) => {
  * - Server handles front-end rendering
  * - Client handles editor experience (reading/writing values)
  */
-registerBlockBindingsSource( {
+registerBlockBindingsSource?.( {
 	/**
 	 * Unique identifier for the binding source.
 	 * Must match the name registered in PHP.

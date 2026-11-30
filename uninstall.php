@@ -14,49 +14,35 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 delete_option( 'parish_core_settings' );
 delete_option( 'parish_slider_settings' );
 delete_option( 'parish_core_db_version' );
+delete_option( 'parish_newsletter_default_template' );
+delete_option( 'parish_forms_stationery' );
+delete_option( 'parish_forms_turnstile' );
 
-// Delete readings-related options.
-$readings_options = array(
-	'daily_readings_content',
-	'daily_readings_last_fetch',
-	'sunday_homily_content',
-	'sunday_homily_last_fetch',
-	'saint_of_the_day_content',
-	'saint_of_the_day_last_fetch',
-	'next_sunday_reading_content',
-	'next_sunday_reading_last_fetch',
-	'next_sunday_reading_irish_content',
-	'next_sunday_reading_irish_last_fetch',
-	'daily_readings_irish_content',
-	'daily_readings_irish_last_fetch',
-	'mass_reading_details_content',
-	'mass_reading_details_last_fetch',
-	'feast_day_details_content',
-	'feast_day_details_last_fetch',
+// Remove endpoint data, diagnostics, locks, and every per-endpoint cron variant.
+$endpoints = array(
+	'daily_readings', 'sunday_homily', 'saint_of_the_day', 'next_sunday_reading',
+	'next_sunday_reading_irish', 'daily_readings_irish', 'mass_reading_details',
+	'feast_day_details', 'liturgy_day', 'liturgy_week', 'rosary_days',
 );
-
-foreach ( $readings_options as $option ) {
+foreach ( $endpoints as $endpoint ) {
+	foreach ( array( 'content', 'last_fetch', 'last_fetch_timestamp', 'last_attempt', 'last_attempt_timestamp', 'last_error' ) as $suffix ) {
+		delete_option( "{$endpoint}_{$suffix}" );
+	}
+	delete_option( "parish_readings_{$endpoint}_lock" );
+	delete_transient( "{$endpoint}_cache" );
+	foreach ( array( '', '_0', '_1' ) as $suffix ) {
+		wp_clear_scheduled_hook( "parish_fetch_{$endpoint}{$suffix}" );
+	}
+}
+foreach ( array( 'parish_readings_schedule_hash', 'parish_mass_time_lifecycle_last_run', 'parish_schedule_templates', 'parish_schedule_overrides' ) as $option ) {
 	delete_option( $option );
 }
-
-// Delete transients.
-$transients = array(
-	'daily_readings_cache',
-	'sunday_homily_cache',
-	'saint_of_the_day_cache',
-	'next_sunday_reading_cache',
-	'next_sunday_reading_irish_cache',
-	'daily_readings_irish_cache',
-	'mass_reading_details_cache',
-	'feast_day_details_cache',
-);
-
-foreach ( $transients as $transient ) {
+foreach ( array( 'parish_core_activated', 'parish_sc_reflection', 'parish_sc_reflection_v2', 'parish_sc_churches', 'parish_sc_churches_v2' ) as $transient ) {
 	delete_transient( $transient );
 }
-
-// Clear scheduled events.
-wp_clear_scheduled_hook( 'parish_fetch_readings_cron' );
+foreach ( array( 'parish_fetch_readings_cron', 'parish_sync_feast_days', 'parish_cleanup_intentions', 'parish_cleanup_overrides', 'parish_cleanup_mass_times' ) as $hook ) {
+	wp_clear_scheduled_hook( $hook );
+}
 
 // Optionally delete all parish posts (uncomment if desired).
 /*

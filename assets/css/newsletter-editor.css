@@ -1,0 +1,99 @@
+.editor-styles-wrapper {
+	background: #eceef1;
+	container-type: inline-size;
+}
+
+.editor-styles-wrapper .edit-post-visual-editor__post-title-wrapper {
+	box-sizing: border-box;
+	max-width: min(297mm, calc(100% - 32px));
+	margin: 24px auto 12px;
+	padding-inline: 12px;
+}
+
+.editor-styles-wrapper .edit-post-visual-editor__post-title-wrapper .editor-post-title {
+	max-width: none;
+	margin: 0;
+	color: #34383e;
+	font: 600 16px/1.45 Arial, Helvetica, sans-serif;
+}
+
+.editor-styles-wrapper .is-root-container {
+	--wp--style--global--content-size: 100%;
+	--wp--style--global--wide-size: 100%;
+	box-sizing: border-box;
+	width: min(297mm, calc(100% - 32px));
+	min-height: min(210mm, calc((100cqw - 32px) * 210 / 297));
+	margin: 12px auto 40px;
+	padding: clamp(16px, 4cqw, 12mm);
+	background: #fff;
+	color: #151515;
+	box-shadow: 0 1px 4px #0002, 0 8px 28px #0001;
+	font: 11pt/1.38 Arial, Helvetica, sans-serif;
+}
+
+.editor-styles-wrapper .is-root-container > .wp-block {
+	max-width: none;
+}
+
+.editor-styles-wrapper .is-root-container :is(h1, h2, h3, h4).wp-block-heading:not([class*="-font-size"]) {
+	font: bold 12.5pt/1.2 Arial, Helvetica, sans-serif;
+}
+
+.editor-styles-wrapper .is-root-container h1.wp-block-heading:not([class*="-font-size"]) {
+	font-size: 19pt;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-masthead {
+	padding-bottom: 3mm;
+	border-bottom: 1px solid #aab0b7;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-masthead > * {
+	margin-block: 0 2mm;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-columns {
+	gap: clamp(16px, 4cqw, 12mm);
+	flex-wrap: nowrap !important;
+	margin-block: 5mm;
+}
+
+@media screen {
+	.editor-styles-wrapper .is-root-container .parish-newsletter-columns {
+		position: relative;
+	}
+
+	.editor-styles-wrapper .is-root-container .parish-newsletter-columns::after {
+		content: "";
+		position: absolute;
+		inset-block: 0;
+		inset-inline-start: 50%;
+		border-inline-start: 1px dashed #949ba3;
+		pointer-events: none;
+	}
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-columns > .wp-block-column {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-columns > .wp-block-column > * {
+	margin-block: 0 2.5mm;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-footer {
+	padding-top: 3mm;
+	border-top: 1px solid #aab0b7;
+}
+
+.editor-styles-wrapper .is-root-container .parish-newsletter-footer > :first-child {
+	margin-block-start: 0;
+}
+
+@media (max-width: 781px) {
+	.editor-styles-wrapper .is-root-container .parish-newsletter-columns:not(.is-not-stacked-on-mobile) > .wp-block-column {
+		flex-basis: 0 !important;
+		flex-grow: 1;
+	}
+}
