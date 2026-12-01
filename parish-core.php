@@ -3,7 +3,7 @@
  * Plugin Name: Parish Core
  * Plugin URI: https://github.com/greenberry/parish-core
  * Description: A comprehensive parish management system for Catholic parishes.
- * Version: 15.4.0
+ * Version: 15.6.2
  * Author: Greenberry
  * Author URI: https://greenberry.ie
  * License: GPL v2 or later
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'PARISH_CORE_VERSION', '15.4.0' );
+define( 'PARISH_CORE_VERSION', '15.6.2' );
 define( 'PARISH_CORE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'PARISH_CORE_URL', plugin_dir_url( __FILE__ ) );
 define( 'PARISH_CORE_BASENAME', plugin_basename( __FILE__ ) );
@@ -182,6 +182,7 @@ function parish_core_deactivate(): void {
 	);
 	foreach ( $endpoints as $endpoint ) {
 		wp_clear_scheduled_hook( "parish_fetch_{$endpoint}" );
+		wp_clear_scheduled_hook( 'parish_refresh_reading', array( $endpoint ) );
 		// Also clear indexed hooks for daily_twice schedules.
 		wp_clear_scheduled_hook( "parish_fetch_{$endpoint}_0" );
 		wp_clear_scheduled_hook( "parish_fetch_{$endpoint}_1" );

@@ -2,7 +2,7 @@
 /**
  * Catholic Readings API Integration Module
  *
- * Fetches and caches readings from the Catholic Readings API and Liturgy.day API.
+ * Fetches and caches readings from the authenticated Catholic Readings API.
  * Provides shortcodes for displaying readings on the frontend.
  *
  * @package ParishCore
@@ -25,11 +25,11 @@ class Parish_Readings {
 	private static ?Parish_Readings $instance = null;
 
 	/**
-	 * API base URL for Catholic Readings API.
+	 * Direct Worker URL for authenticated server-to-server requests (avoids zone bot challenges).
 	 *
 	 * @var string
 	 */
-	private string $api_base_url = 'https://api-feed.churchify.org/api/v1/';
+	private string $api_base_url = 'https://catholic-readings-api.greenberry.workers.dev/api/v1/';
 
 	/**
 	 * Cache duration in seconds (24 hours).
@@ -175,7 +175,22 @@ class Parish_Readings {
 
 		// Schedule daily fetch.
 		add_action( 'init', array( $this, 'schedule_cron' ) );
-		add_action( 'parish_fetch_readings_cron', array( $this, 'fetch_all_readings' ) );
+		add_action( 'parish_fetch_readings_cron', array( $this, 'refresh_all_in_background' ) );
+		add_action( 'parish_refresh_reading', array( $this, 'refresh_endpoint' ) );
+		add_action( 'admin_init', array( $this, 'disable_content_autoload' ) );
+	}
+
+	/** Stop large stored responses loading on every WordPress request after an upgrade. */
+	public function disable_content_autoload(): void {
+		if ( get_option( 'parish_readings_autoload_migrated', false ) || ! function_exists( 'wp_set_option_autoload_values' ) ) {
+			return;
+		}
+		$options = array();
+		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
+			$options[ "{$endpoint}_content" ] = false;
+		}
+		wp_set_option_autoload_values( $options );
+		update_option( 'parish_readings_autoload_migrated', true, false );
 	}
 
 	/**
@@ -228,30 +243,33 @@ class Parish_Readings {
 			),
 			'feast_day_details' => array(
 				'name'      => __( 'Feast Day Details', 'parish-core' ),
-				'path'      => 'calendars/general-en/today',
+				'path'      => 'feast-days',
 				'shortcode' => 'feast_day_details',
 				'schedule'  => 'daily',
-				'base_url'  => 'http://calapi.inadiutorium.cz/api/v0/en/',
+				'calendar'  => true,
 			),
 
-			// Liturgical endpoints - uses local calculation (no external API).
+			// Liturgical data is supplied by the authenticated Catholic Readings API.
 			'liturgy_day' => array(
 				'name'      => __( 'Liturgical Day', 'parish-core' ),
 				'shortcode' => 'liturgical_day',
 				'schedule'  => 'daily',
-				'local'     => true, // Uses local calculation instead of external API.
+				'path'      => 'liturgy/day',
+				'liturgy'   => true,
 			),
 			'liturgy_week' => array(
 				'name'      => __( 'Liturgical Week', 'parish-core' ),
 				'shortcode' => 'liturgical_week',
 				'schedule'  => 'weekly',
-				'local'     => true, // Uses local calculation instead of external API.
+				'path'      => 'liturgy/week',
+				'liturgy'   => true,
 			),
 			'rosary_days' => array(
 				'name'      => __( 'Rosary Days', 'parish-core' ),
 				'shortcode' => 'rosary_days',
 				'schedule'  => 'daily',
-				'local'     => true, // Uses local calculation instead of external API.
+				'path'      => 'liturgy/rosary-days',
+				'liturgy'   => true,
 			),
 		);
 	}
@@ -339,7 +357,7 @@ class Parish_Readings {
 				add_action(
 					"parish_fetch_{$endpoint}{$suffix}",
 					function () use ( $endpoint ) {
-						$this->fetch_endpoint( $endpoint );
+						$this->refresh_endpoint( $endpoint );
 					}
 				);
 			}
@@ -454,6 +472,27 @@ class Parish_Readings {
 		return $target;
 	}
 
+	/** Avoid duplicate network work when recovery and recurring cron jobs overlap. */
+	public function refresh_endpoint( string $endpoint ): void {
+		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
+			return;
+		}
+		if ( $this->get_reading( $endpoint, false ) && (int) get_option( "{$endpoint}_last_fetch_timestamp", 0 ) > time() - MINUTE_IN_SECONDS ) {
+			return;
+		}
+		if ( get_option( "{$endpoint}_last_error", '' ) && (int) get_option( "{$endpoint}_last_attempt_timestamp", 0 ) > time() - 5 * MINUTE_IN_SECONDS ) {
+			return;
+		}
+		$this->fetch_endpoint( $endpoint );
+	}
+
+	/** Daily safety net uses the same deduplication as endpoint-specific cron jobs. */
+	public function refresh_all_in_background(): void {
+		foreach ( array_keys( $this->endpoints ) as $endpoint ) {
+			$this->refresh_endpoint( $endpoint );
+		}
+	}
+
 	/**
 	 * Fetch all readings from API.
 	 */
@@ -479,129 +518,18 @@ class Parish_Readings {
 	}
 
 	/**
-	 * Calculate liturgical data locally (no external API).
-	 *
-	 * @param string $endpoint Endpoint key.
-	 */
-	public function fetch_liturgy_day_endpoint( string $endpoint ): array {
-		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
-			return array(
-				'success' => false,
-				'message' => __( 'Invalid endpoint.', 'parish-core' ),
-			);
-		}
-
-		// Calculate data locally instead of calling external API.
-		$data = array();
-
-		switch ( $endpoint ) {
-			case 'liturgy_day':
-				$season = $this->calculate_liturgical_season();
-				$rosary = $this->calculate_todays_rosary();
-				$data   = array(
-					'date'          => current_time( 'Y-m-d' ),
-					'season'        => $season,
-					'rosary-series' => $rosary['rosary-series'],
-					'sunday-cycle'  => $this->calculate_sunday_cycle(),
-					'weekday-cycle' => $this->calculate_weekday_cycle(),
-					'loth-volume'   => $this->calculate_loth_volume( $season ),
-				);
-				break;
-
-			case 'liturgy_week':
-				$season = $this->calculate_liturgical_season();
-				$data   = array(
-					'season'      => $season,
-					'rosary-week' => $this->calculate_week_rosary( $season ),
-				);
-				break;
-
-			case 'rosary_days':
-				$season = $this->calculate_liturgical_season();
-				$data   = array(
-					'rosary-days' => array(
-						'Joyful'    => array( 'Monday', 'Saturday' ),
-						'Sorrowful' => array( 'Tuesday', 'Friday' ),
-						'Glorious'  => array( 'Sunday', 'Wednesday' ),
-						'Luminous'  => array( 'Thursday' ),
-					),
-				);
-				break;
-
-			default:
-				return array(
-					'success' => false,
-					'message' => __( 'Unknown liturgical endpoint.', 'parish-core' ),
-				);
-		}
-
-		// Store in options and transient cache.
-		update_option( "{$endpoint}_content", $data );
-		update_option( "{$endpoint}_last_fetch", current_time( 'mysql' ) );
-		update_option( "{$endpoint}_last_fetch_timestamp", time(), false );
-		set_transient( "{$endpoint}_cache", $data, $this->cache_duration );
-
-		return array(
-			'success'    => true,
-			'message'    => __( 'Calculated successfully.', 'parish-core' ),
-			'last_fetch' => current_time( 'mysql' ),
-		);
-	}
-
-	/**
-	 * Calculate the Sunday lectionary cycle (A, B, or C).
-	 *
-	 * @return string Cycle letter.
-	 */
-	private function calculate_sunday_cycle(): string {
-		$year = (int) current_time( 'Y' );
-		// Cycle follows a 3-year pattern: A (year % 3 == 1), B (year % 3 == 2), C (year % 3 == 0).
-		$cycles = array( 'C', 'A', 'B' );
-		return $cycles[ $year % 3 ];
-	}
-
-	/**
-	 * Calculate the weekday lectionary cycle (I or II).
-	 *
-	 * @return string Cycle number.
-	 */
-	private function calculate_weekday_cycle(): string {
-		$year = (int) current_time( 'Y' );
-		// Odd years = Year I, Even years = Year II.
-		return ( $year % 2 === 1 ) ? 'I' : 'II';
-	}
-
-	/**
-	 * Calculate Liturgy of the Hours volume.
-	 *
-	 * @param string $season Liturgical season.
-	 * @return string Volume number.
-	 */
-	private function calculate_loth_volume( string $season ): string {
-		$volumes = array(
-			'Advent'        => 'I',
-			'Christmas'     => 'I',
-			'Lent'          => 'II',
-			'Easter'        => 'II',
-			'Ordinary Time' => 'III/IV',
-		);
-		return $volumes[ $season ] ?? 'III';
-	}
-
-	/**
 	 * Fetch a single endpoint.
 	 *
 	 * @param string $endpoint Endpoint key.
 	 * @param string $api_key  API key (optional, will use settings if not provided).
 	 */
 	public function fetch_endpoint( string $endpoint, ?string $api_key = null ): array {
-		// Handle computed/static shortcodes that don't have actual API endpoints.
-		$computed_shortcodes = array( 'rosary_today', 'rosary_week', 'rosary_series', 'rosary_mysteries' );
-		if ( in_array( $endpoint, $computed_shortcodes, true ) ) {
-			return array(
-				'success' => true,
-				'message' => __( 'This shortcode uses computed data from liturgy.day API and does not require separate fetching.', 'parish-core' ),
-			);
+		$derived = array( 'rosary_today' => 'liturgy_day', 'rosary_week' => 'liturgy_week', 'rosary_series' => 'rosary_days' );
+		if ( isset( $derived[ $endpoint ] ) ) {
+			return $this->fetch_endpoint( $derived[ $endpoint ], $api_key );
+		}
+		if ( 'rosary_mysteries' === $endpoint ) {
+			return array( 'success' => true, 'message' => __( 'Mystery descriptions are included with the plugin.', 'parish-core' ) );
 		}
 
 		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
@@ -609,13 +537,6 @@ class Parish_Readings {
 				'success' => false,
 				'message' => __( 'Invalid endpoint.', 'parish-core' ),
 			);
-		}
-
-		$config = $this->endpoints[ $endpoint ];
-
-		// Handle local endpoints (liturgical calculations).
-		if ( ! empty( $config['local'] ) ) {
-			return $this->fetch_liturgy_day_endpoint( $endpoint );
 		}
 
 		if ( null === $api_key ) {
@@ -653,6 +574,38 @@ class Parish_Readings {
 		}
 	}
 
+	/** Get a dated day response for integrations requesting a specific calendar date. */
+	public function get_liturgy_day_for_date( string $date ): ?array {
+		$parsed = DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
+		if ( ! $parsed || $parsed->format( 'Y-m-d' ) !== $date ) {
+			return null;
+		}
+		if ( $date === wp_date( 'Y-m-d' ) ) {
+			return $this->get_reading( 'liturgy_day' );
+		}
+		$key = trim( Parish_Core::get_setting( 'readings_api_key', '' ) );
+		if ( '' === $key ) {
+			return null;
+		}
+		$cache = 'parish_liturgy_date_' . md5( $date . $key );
+		$data  = get_transient( $cache );
+		if ( is_array( $data ) && $this->has_liturgy_content( 'liturgy_day', $data, $date ) ) {
+			return $data;
+		}
+		$response = wp_remote_get( add_query_arg( 'api_key', $key, $this->api_base_url . 'liturgy/day/' . $date ), array(
+			'headers' => array( 'Accept' => 'application/json' ), 'timeout' => 30,
+		) );
+		if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+			return null;
+		}
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $data ) || ! $this->has_liturgy_content( 'liturgy_day', $data, $date ) ) {
+			return null;
+		}
+		set_transient( $cache, $data, $this->cache_duration );
+		return $data;
+	}
+
 	/**
 	 * Request and validate remote data before replacing the last successful reading.
 	 */
@@ -668,6 +621,9 @@ class Parish_Readings {
 
 		$base_url = $config['base_url'] ?? $this->api_base_url;
 		$url      = $base_url . $config['path'];
+		if ( ! empty( $config['liturgy'] ) || ! empty( $config['calendar'] ) ) {
+			$url .= '/' . wp_date( 'Y-m-d' );
+		}
 
 		// Build request.
 		$args = array(
@@ -675,9 +631,10 @@ class Parish_Readings {
 				'Accept' => 'application/json',
 			),
 			'timeout' => 30,
+			'redirection' => 0,
 		);
 
-		// Authenticate only with the Catholic Readings API, not the free calendar API.
+		// All reading and feast-day requests use the authenticated Catholic API.
 		if ( $requires_key ) {
 			$args['headers']['Authorization'] = 'Bearer ' . $api_key;
 			$url = add_query_arg( 'api_key', $api_key, $url );
@@ -717,8 +674,12 @@ class Parish_Readings {
 			return array( 'success' => false, 'message' => __( 'The API response did not contain usable reading content.', 'parish-core' ) );
 		}
 
+		// Mark API provenance so previously calculated options cannot be reused.
+		if ( ! empty( $config['liturgy'] ) || ! empty( $config['calendar'] ) ) {
+			update_option( "{$endpoint}_source", 'catholic-api-v1', false );
+		}
 		// Store in options and transient cache.
-		update_option( "{$endpoint}_content", $data );
+		update_option( "{$endpoint}_content", $data, false );
 		update_option( "{$endpoint}_last_fetch", current_time( 'mysql' ) );
 		update_option( "{$endpoint}_last_fetch_timestamp", time(), false );
 		set_transient( "{$endpoint}_cache", $data, $this->cache_duration );
@@ -734,6 +695,20 @@ class Parish_Readings {
 	 * Validate the content shapes consumed by the Catholic reading formatters.
 	 */
 	private function has_reading_content( string $endpoint, array $data ): bool {
+		if ( ! empty( $this->endpoints[ $endpoint ]['calendar'] ) ) {
+			if ( ( $data['date'] ?? '' ) !== wp_date( 'Y-m-d' ) || empty( $data['celebrations'] ) || ! is_array( $data['celebrations'] ) ) {
+				return false;
+			}
+			foreach ( $data['celebrations'] as $celebration ) {
+				if ( ! is_array( $celebration ) || ! is_string( $celebration['title'] ?? null ) || '' === trim( $celebration['title'] ) || ! is_string( $celebration['colour'] ?? null ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if ( ! empty( $this->endpoints[ $endpoint ]['liturgy'] ) ) {
+			return $this->has_liturgy_content( $endpoint, $data );
+		}
 		foreach ( array( 'content', 'text' ) as $field ) {
 			if ( isset( $data[ $field ] ) && is_string( $data[ $field ] ) && '' !== trim( $data[ $field ] ) ) {
 				return true;
@@ -750,6 +725,44 @@ class Parish_Readings {
 			}
 		}
 		return false;
+	}
+
+	/** Validate the JSON fields consumed by the liturgical and rosary shortcodes. */
+	private function has_liturgy_content( string $endpoint, array $data, ?string $date = null ): bool {
+		if ( ( $data['date'] ?? '' ) !== ( $date ?? wp_date( 'Y-m-d' ) ) ||
+			! in_array( $data['season'] ?? '', array( 'Advent', 'Christmas', 'Lent', 'Easter', 'Ordinary Time' ), true ) ) {
+			return false;
+		}
+		$series = array( 'Joyful', 'Sorrowful', 'Glorious', 'Luminous' );
+		$days   = array( 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' );
+		if ( 'rosary_days' === $endpoint ) {
+			foreach ( $series as $name ) {
+				$values = $data['rosary-days'][ $name ] ?? null;
+				if ( ! is_array( $values ) || empty( $values ) ) {
+					return false;
+				}
+				foreach ( $values as $value ) {
+					if ( ! in_array( $value, $days, true ) ) {
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		if ( ! in_array( $data['sunday-cycle'] ?? '', array( 'A', 'B', 'C' ), true ) ||
+			! in_array( $data['weekday-cycle'] ?? '', array( 'I', 'II', 'Season' ), true ) ||
+			! in_array( $data['loth-volume'] ?? '', array( 'I', 'II', 'III', 'IV' ), true ) ) {
+			return false;
+		}
+		if ( 'liturgy_day' === $endpoint ) {
+			return in_array( $data['rosary-series'] ?? '', $series, true );
+		}
+		foreach ( $days as $day ) {
+			if ( ! in_array( $data['rosary-week'][ $day ] ?? '', $series, true ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -778,7 +791,7 @@ class Parish_Readings {
 	 * Get reading data.
 	 *
 	 * @param string $endpoint Endpoint key.
-	 * @param bool   $refresh  Recover overdue Catholic readings. Disable for status-only reads.
+	 * @param bool   $refresh  Queue overdue data for background refresh. Disable for status-only reads.
 	 */
 	public function get_reading( string $endpoint, bool $refresh = true ): ?array {
 		if ( ! isset( $this->endpoints[ $endpoint ] ) ) {
@@ -793,13 +806,28 @@ class Parish_Readings {
 		}
 
 		$config = $this->endpoints[ $endpoint ];
-		if ( $refresh && empty( $config['local'] ) && ! isset( $config['base_url'] ) &&
-			( ! is_array( $data ) || ! $this->has_reading_content( $endpoint, $data ) || $this->is_reading_stale( $endpoint ) ) ) {
+		if ( ! empty( $config['calendar'] ) &&
+			( 'catholic-api-v1' !== get_option( "{$endpoint}_source", '' ) || ! is_array( $data ) || ! $this->has_reading_content( $endpoint, $data ) ) ) {
+			// Do not display yesterday's feast or reuse an old direct-provider cache.
+			$data = null;
+		}
+		if ( ! empty( $config['liturgy'] ) &&
+			( 'catholic-api-v1' !== get_option( "{$endpoint}_source", '' ) || ! is_array( $data ) || ! $this->has_liturgy_content( $endpoint, $data ) ) ) {
+			// Ignore legacy calculations and previous dates, including their HTML caches.
+			$data = null;
+		}
+		if ( $refresh &&
+			( ! is_array( $data ) || ( ! isset( $config['base_url'] ) && ! $this->has_reading_content( $endpoint, $data ) ) || $this->is_reading_stale( $endpoint ) ) ) {
 			$last_attempt = (int) get_option( "{$endpoint}_last_attempt_timestamp", 0 );
 			if ( time() - $last_attempt >= 5 * MINUTE_IN_SECONDS ) {
-				$result = $this->fetch_endpoint( $endpoint );
-				if ( ! empty( $result['success'] ) ) {
-					$data = get_option( "{$endpoint}_content", null );
+				if ( wp_doing_cron() ) {
+					$result = $this->fetch_endpoint( $endpoint );
+					if ( ! empty( $result['success'] ) ) {
+						$data = get_option( "{$endpoint}_content", null );
+					}
+				} elseif ( ! wp_next_scheduled( 'parish_refresh_reading', array( $endpoint ) ) ) {
+					// Never put an external API call on a frontend or dashboard render path.
+					wp_schedule_single_event( time(), 'parish_refresh_reading', array( $endpoint ) );
 				}
 			}
 		}
@@ -845,11 +873,6 @@ class Parish_Readings {
 
 		// Refresh overdue data before checking HTML, so output caching cannot prevent recovery.
 		$data = $this->get_reading( $endpoint );
-		$config = $this->endpoints[ $endpoint ];
-		if ( empty( $data ) && ( ! empty( $config['local'] ) || isset( $config['base_url'] ) ) ) {
-			$this->fetch_endpoint( $endpoint );
-			$data = $this->get_reading( $endpoint, false );
-		}
 
 		// Tie every shortcode variant to its data, including two fetches in the same second.
 		$today     = wp_date( 'Y-m-d' );
@@ -1214,109 +1237,6 @@ class Parish_Readings {
 	}
 
 	/**
-	 * Render rosary today shortcode.
-	 *
-	 * @param array  $atts    Shortcode attributes.
-	 * @param string $content Shortcode content.
-	 */
-	public function render_rosary_today( $atts, $content = '' ): string {
-		$atts = shortcode_atts( array(
-			'link'         => '',
-			'show_link'    => 'yes',
-			'format'       => 'full', // full, simple, link-only.
-			'show_mysteries' => 'no',
-		), $atts, 'rosary_today' );
-
-		// Try to get from liturgy_day endpoint.
-		$data = $this->get_reading( 'liturgy_day' );
-
-		// If not available, try to fetch.
-		if ( empty( $data ) ) {
-			$this->fetch_liturgy_day_endpoint( 'liturgy_day' );
-			$data = $this->get_reading( 'liturgy_day' );
-		}
-
-		// Fallback: calculate based on day and season.
-		if ( empty( $data ) || ! isset( $data['rosary-series'] ) ) {
-			$data = $this->calculate_todays_rosary();
-		}
-
-		$series = $data['rosary-series'] ?? '';
-		$season = $data['season'] ?? '';
-
-		if ( empty( $series ) ) {
-			return '<div class="parish-readings-content parish-readings-empty">' .
-			       '<p>' . esc_html__( 'Rosary information not available.', 'parish-core' ) . '</p>' .
-			       '</div>';
-		}
-
-		$mystery_info = $this->rosary_mysteries[ $series ] ?? null;
-
-		if ( ! $mystery_info ) {
-			return '<div class="parish-readings-content parish-readings-empty">' .
-			       '<p>' . esc_html__( 'Unknown rosary series.', 'parish-core' ) . '</p>' .
-			       '</div>';
-		}
-
-		$rosary_link = $atts['link'];
-
-		$html = '<div class="parish-readings-content parish-rosary-today">';
-
-		if ( $atts['format'] === 'link-only' && $rosary_link ) {
-			$link_url = trailingslashit( $rosary_link ) . '#' . $mystery_info['anchor'];
-			$html .= '<a href="' . esc_url( $link_url ) . '" class="rosary-today-link">';
-			$html .= esc_html( $mystery_info['name'] );
-			$html .= '</a>';
-		} elseif ( $atts['format'] === 'simple' ) {
-			$html .= '<p class="rosary-today-simple">';
-			$html .= '<strong>' . esc_html__( 'Today\'s Rosary:', 'parish-core' ) . '</strong> ';
-
-			if ( $rosary_link && $atts['show_link'] === 'yes' ) {
-				$link_url = trailingslashit( $rosary_link ) . '#' . $mystery_info['anchor'];
-				$html .= '<a href="' . esc_url( $link_url ) . '">' . esc_html( $mystery_info['name'] ) . '</a>';
-			} else {
-				$html .= esc_html( $mystery_info['name'] );
-			}
-
-			$html .= '</p>';
-		} else {
-			// Full format.
-			$html .= '<div class="rosary-today-full">';
-
-			$html .= '<h3 class="rosary-title">';
-			if ( $rosary_link && $atts['show_link'] === 'yes' ) {
-				$link_url = trailingslashit( $rosary_link ) . '#' . $mystery_info['anchor'];
-				$html .= '<a href="' . esc_url( $link_url ) . '">' . esc_html( $mystery_info['name'] ) . '</a>';
-			} else {
-				$html .= esc_html( $mystery_info['name'] );
-			}
-			$html .= '</h3>';
-
-			$html .= '<p class="rosary-description">' . esc_html( $mystery_info['description'] ) . '</p>';
-
-			if ( $atts['show_mysteries'] === 'yes' ) {
-				$html .= '<ol class="rosary-mysteries-list">';
-				foreach ( $mystery_info['mysteries'] as $mystery ) {
-					$html .= '<li>' . esc_html( $mystery ) . '</li>';
-				}
-				$html .= '</ol>';
-			}
-
-			if ( $season ) {
-				$html .= '<p class="rosary-season-note">';
-				$html .= '<small>' . sprintf( esc_html__( 'Based on the %s liturgical season.', 'parish-core' ), esc_html( $season ) ) . '</small>';
-				$html .= '</p>';
-			}
-
-			$html .= '</div>';
-		}
-
-		$html .= '</div>';
-
-		return $html;
-	}
-
-	/**
 	 * Render rosary week shortcode.
 	 *
 	 * @param array  $atts    Shortcode attributes.
@@ -1332,11 +1252,6 @@ class Parish_Readings {
 		// Try to get from liturgy_week endpoint.
 		$data = $this->get_reading( 'liturgy_week' );
 
-		// If not available, try to fetch.
-		if ( empty( $data ) ) {
-			$this->fetch_liturgy_day_endpoint( 'liturgy_week' );
-			$data = $this->get_reading( 'liturgy_week' );
-		}
 
 		$rosary_week = $data['rosary-week'] ?? array();
 		$season      = $data['season'] ?? '';
@@ -1344,8 +1259,7 @@ class Parish_Readings {
 		$today       = current_time( 'l' ); // Day name.
 
 		if ( empty( $rosary_week ) ) {
-			// Fallback: calculate based on current season.
-			$rosary_week = $this->calculate_week_rosary( $season ?: $this->calculate_liturgical_season() );
+			return '<p>' . esc_html__( 'Rosary information not available.', 'parish-core' ) . '</p>';
 		}
 
 		$html = '<div class="parish-readings-content parish-rosary-week">';
@@ -1445,11 +1359,6 @@ class Parish_Readings {
 		// Try to get from rosary_days endpoint.
 		$data = $this->get_reading( 'rosary_days' );
 
-		// If not available, try to fetch.
-		if ( empty( $data ) ) {
-			$this->fetch_liturgy_day_endpoint( 'rosary_days' );
-			$data = $this->get_reading( 'rosary_days' );
-		}
 
 		$rosary_days = $data['rosary-days'] ?? array();
 		$season      = $data['season'] ?? '';
@@ -1551,140 +1460,6 @@ class Parish_Readings {
 	}
 
 	/**
-	 * Calculate today's rosary based on day and season.
-	 *
-	 * @return array
-	 */
-	private function calculate_todays_rosary(): array {
-		$day_of_week = current_time( 'l' );
-		$season      = $this->calculate_liturgical_season();
-
-		// Rosary schedule based on season.
-		$schedule = $this->get_rosary_schedule( $season );
-		$series   = $schedule[ $day_of_week ] ?? 'Joyful';
-
-		return array(
-			'rosary-series' => $series,
-			'season'        => $season,
-		);
-	}
-
-	/**
-	 * Calculate week rosary schedule.
-	 *
-	 * @param string $season Liturgical season.
-	 * @return array
-	 */
-	private function calculate_week_rosary( string $season ): array {
-		return $this->get_rosary_schedule( $season );
-	}
-
-	/**
-	 * Get rosary schedule for a season.
-	 *
-	 * @param string $season Liturgical season.
-	 * @return array
-	 */
-	private function get_rosary_schedule( string $season ): array {
-		// Traditional rosary schedule.
-		$schedule = array(
-			'Ordinary Time' => array(
-				'Sunday'    => 'Glorious',
-				'Monday'    => 'Joyful',
-				'Tuesday'   => 'Sorrowful',
-				'Wednesday' => 'Glorious',
-				'Thursday'  => 'Luminous',
-				'Friday'    => 'Sorrowful',
-				'Saturday'  => 'Joyful',
-			),
-			'Easter' => array(
-				'Sunday'    => 'Glorious',
-				'Monday'    => 'Joyful',
-				'Tuesday'   => 'Sorrowful',
-				'Wednesday' => 'Glorious',
-				'Thursday'  => 'Luminous',
-				'Friday'    => 'Sorrowful',
-				'Saturday'  => 'Joyful',
-			),
-			'Advent' => array(
-				'Sunday'    => 'Joyful',
-				'Monday'    => 'Joyful',
-				'Tuesday'   => 'Sorrowful',
-				'Wednesday' => 'Glorious',
-				'Thursday'  => 'Luminous',
-				'Friday'    => 'Sorrowful',
-				'Saturday'  => 'Joyful',
-			),
-			'Christmas' => array(
-				'Sunday'    => 'Joyful',
-				'Monday'    => 'Joyful',
-				'Tuesday'   => 'Sorrowful',
-				'Wednesday' => 'Glorious',
-				'Thursday'  => 'Luminous',
-				'Friday'    => 'Sorrowful',
-				'Saturday'  => 'Joyful',
-			),
-			'Lent' => array(
-				'Sunday'    => 'Sorrowful',
-				'Monday'    => 'Joyful',
-				'Tuesday'   => 'Sorrowful',
-				'Wednesday' => 'Glorious',
-				'Thursday'  => 'Luminous',
-				'Friday'    => 'Sorrowful',
-				'Saturday'  => 'Joyful',
-			),
-		);
-
-		return $schedule[ $season ] ?? $schedule['Ordinary Time'];
-	}
-
-	/**
-	 * Calculate liturgical season.
-	 *
-	 * @return string
-	 */
-	private function calculate_liturgical_season(): string {
-		$now   = new \DateTime( 'now', new \DateTimeZone( wp_timezone_string() ) );
-		$year  = (int) $now->format( 'Y' );
-		$month = (int) $now->format( 'n' );
-		$day   = (int) $now->format( 'j' );
-
-		// Easter calculation.
-		$easter = new \DateTime( "{$year}-03-21" );
-		$easter->modify( '+' . easter_days( $year ) . ' days' );
-
-		// Key dates.
-		$ash_wed   = clone $easter;
-		$ash_wed->modify( '-46 days' );
-
-		$pentecost = clone $easter;
-		$pentecost->modify( '+49 days' );
-
-		$christmas = new \DateTime( "{$year}-12-25" );
-
-		// Advent start (4th Sunday before Christmas).
-		$advent = clone $christmas;
-		$dow    = (int) $christmas->format( 'N' );
-		$advent->modify( '-' . ( 21 + ( $dow % 7 ) ) . ' days' );
-
-		// Determine season.
-		if ( $now >= $advent && $month === 12 && $day < 25 ) {
-			return 'Advent';
-		}
-		if ( ( $month === 12 && $day >= 25 ) || ( $month === 1 && $day <= 13 ) ) {
-			return 'Christmas';
-		}
-		if ( $now >= $ash_wed && $now < $easter ) {
-			return 'Lent';
-		}
-		if ( $now >= $easter && $now <= $pentecost ) {
-			return 'Easter';
-		}
-
-		return 'Ordinary Time';
-	}
-
-	/**
 	 * Get status of all endpoints for admin display.
 	 */
 	public function get_endpoints_status(): array {
@@ -1693,9 +1468,6 @@ class Parish_Readings {
 		foreach ( $this->endpoints as $key => $config ) {
 			$last_fetch = $this->get_last_fetch( $key );
 			$has_data   = ! empty( $this->get_reading( $key, false ) );
-
-			// Determine if this is a local endpoint (no API key required).
-			$is_local = ! empty( $config['local'] );
 
 			$status[ $key ] = array(
 				'name'         => $config['name'],
@@ -1707,12 +1479,11 @@ class Parish_Readings {
 				'is_stale'     => ! $has_data || $this->is_reading_stale( $key ),
 				'has_data'     => $has_data,
 				'fetchable'    => true,
-				'requires_key' => ! $is_local && ! isset( $config['base_url'] ),
-				'local'        => $is_local,
+				'requires_key' => ! isset( $config['base_url'] ),
 			);
 		}
 
-		// Add additional computed shortcodes (not fetchable - they use data from other endpoints).
+		// Additional shortcodes reuse fetched API data or bundled mystery descriptions.
 		$additional = array(
 			'rosary_today' => array(
 				'name'        => __( 'Rosary Today', 'parish-core' ),
@@ -1755,6 +1526,12 @@ class Parish_Readings {
 				'note'        => __( 'Static content - no API required', 'parish-core' ),
 			),
 		);
+
+		foreach ( array( 'rosary_today' => 'liturgy_day', 'rosary_week' => 'liturgy_week', 'rosary_series' => 'rosary_days' ) as $shortcode => $endpoint ) {
+			$additional[ $shortcode ]['requires_key'] = true;
+			$additional[ $shortcode ]['has_data'] = $status[ $endpoint ]['has_data'];
+			$additional[ $shortcode ]['last_fetch'] = $status[ $endpoint ]['last_fetch'];
+		}
 
 		return array_merge( $status, $additional );
 	}

@@ -84,135 +84,27 @@ class Parish_Assets {
 				'siteUrl'  => home_url(),
 				'page'     => $this->get_current_page( $hook ),
 				'isAdmin'  => current_user_can( 'manage_options' ),
-				'settings' => Parish_Core::get_settings(),
 				'version'  => PARISH_CORE_VERSION,
 			)
 		);
 
-		/**
-		 * 2) Feature modules (all depend on utils)
-		 */
-		wp_enqueue_script(
-			'parish-admin-dashboard',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-dashboard.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
+		// The router renders a single screen; load only that screen's component.
+		$page = $this->get_current_page( $hook );
+		$modules = array(
+			'dashboard' => 'dashboard', 'about' => 'about', 'events' => 'events',
+			'slider' => 'slider', 'mass-times' => 'mass-times',
+			'readings' => 'readings', 'settings' => 'settings',
 		);
-
-		wp_enqueue_script(
-			'parish-admin-about',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-about.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		wp_enqueue_script(
-			'parish-admin-events',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-events.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		// Slider module - depends on utils for shared components.
-		wp_enqueue_script(
-			'parish-admin-slider',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-slider.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		// Mass Times module.
-		wp_enqueue_script(
-			'parish-admin-mass-times',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-mass-times.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		// Readings API module.
-		wp_enqueue_script(
-			'parish-admin-readings',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-readings.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		wp_enqueue_script(
-			'parish-admin-settings',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-settings.js',
-			array( 'parish-admin-utils' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		wp_enqueue_script(
-			'parish-post-meta-bindings',
-			PARISH_CORE_URL . 'assets/js/parish-post-meta-bindings.js',
-			array( 'wp-blocks', 'wp-data', 'wp-core-data', 'wp-dom-ready' ),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		/**
-		 * 3) Router & bootstrap (loads last, depends on all modules)
-		 */
-		wp_enqueue_script(
-			'parish-admin-app',
-			PARISH_CORE_URL . 'assets/js/parish-core-admin-app.js',
-			array(
-				'parish-admin-utils',
-				'parish-admin-dashboard',
-				'parish-admin-about',
-				'parish-admin-events',
-				'parish-admin-slider',
-				'parish-admin-mass-times',
-				'parish-admin-readings',
-				'parish-admin-settings',
-			),
-			PARISH_CORE_VERSION,
-			true
-		);
-
-		// Render components after DOM is ready to ensure all modules are loaded.
-		wp_add_inline_script(
-			'parish-admin-app',
-			'(function() {
-				var retries = 0;
-				function renderApp() {
-					var P = window.ParishCoreAdmin;
-					if (!P || !P.el || !P.render) {
-						if (retries++ < 10) setTimeout(renderApp, 100);
-						return;
-					}
-					var page = (window.parishCore && window.parishCore.page) || "";
-					var root, Component;
-					if (page === "mass-times") {
-						root = document.getElementById("parish-mass-times-app");
-						Component = P.MassTimes;
-					} else if (page === "readings") {
-						root = document.getElementById("parish-readings-app");
-						Component = P.ReadingsAPI;
-					}
-					if (root && Component) {
-						P.render(P.el(Component), root);
-					} else if (root && !Component && retries++ < 10) {
-						setTimeout(renderApp, 100);
-					}
-				}
-				if (document.readyState === "loading") {
-					document.addEventListener("DOMContentLoaded", renderApp);
-				} else {
-					renderApp();
-				}
-			})();',
-			'after'
-		);
+		$dependencies = array( 'parish-admin-utils' );
+		if ( isset( $modules[ $page ] ) ) {
+			$module = $modules[ $page ];
+			$handle = 'parish-admin-' . $module;
+			wp_enqueue_script( $handle, PARISH_CORE_URL . 'assets/js/parish-core-admin-' . $module . '.js', array( 'parish-admin-utils' ), PARISH_CORE_VERSION, true );
+			$dependencies[] = $handle;
+		}
+		// Block bindings belong to the block editor and are enqueued there already.
+		// App owns the only bootstrap; a second render remounts screens and repeats effects.
+		wp_enqueue_script( 'parish-admin-app', PARISH_CORE_URL . 'assets/js/parish-core-admin-app.js', $dependencies, PARISH_CORE_VERSION, true );
 
 		// WordPress components styles.
 		wp_enqueue_style( 'wp-components' );

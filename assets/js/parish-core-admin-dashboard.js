@@ -10,7 +10,7 @@
 		const textColor = ['white', 'gold'].includes(rawColor) ? '#333' : '#fff';
 		return el(Card, { className: 'dashboard-card liturgical-card', style: { background: bgColor, color: textColor } },
 			el(CardBody, null,
-				el('div', { className: 'liturgical-season' }, liturgical.season || 'Ordinary Time'),
+				el('div', { className: 'liturgical-season' }, liturgical.season || 'Liturgical data unavailable'),
 				liturgical.week && el('div', { className: 'liturgical-week' }, 'Week ' + liturgical.week),
 				liturgical.feast_day && el('div', { className: 'liturgical-feast' }, liturgical.feast_day),
 				el('div', { className: 'liturgical-date' }, liturgical.formatted_date)

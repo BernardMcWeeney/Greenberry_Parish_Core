@@ -12,11 +12,15 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 // Delete options.
 delete_option( 'parish_core_settings' );
+delete_option( 'parish_readings_autoload_migrated' );
 delete_option( 'parish_slider_settings' );
 delete_option( 'parish_core_db_version' );
 delete_option( 'parish_newsletter_default_template' );
 delete_option( 'parish_forms_stationery' );
-delete_option( 'parish_forms_turnstile' );
+delete_option( 'parish_forms_turnstile' ); // Legacy public forms setting.
+delete_option( 'parish_certificates_priest' ); // Retired priest-only access setting.
+delete_option( 'parish_certificate_delivery' );
+delete_option( 'parish_certificate_starters_installed' );
 
 // Remove endpoint data, diagnostics, locks, and every per-endpoint cron variant.
 $endpoints = array(
@@ -25,11 +29,12 @@ $endpoints = array(
 	'feast_day_details', 'liturgy_day', 'liturgy_week', 'rosary_days',
 );
 foreach ( $endpoints as $endpoint ) {
-	foreach ( array( 'content', 'last_fetch', 'last_fetch_timestamp', 'last_attempt', 'last_attempt_timestamp', 'last_error' ) as $suffix ) {
+	foreach ( array( 'content', 'last_fetch', 'last_fetch_timestamp', 'last_attempt', 'last_attempt_timestamp', 'last_error', 'source' ) as $suffix ) {
 		delete_option( "{$endpoint}_{$suffix}" );
 	}
 	delete_option( "parish_readings_{$endpoint}_lock" );
 	delete_transient( "{$endpoint}_cache" );
+	wp_clear_scheduled_hook( 'parish_refresh_reading', array( $endpoint ) );
 	foreach ( array( '', '_0', '_1' ) as $suffix ) {
 		wp_clear_scheduled_hook( "parish_fetch_{$endpoint}{$suffix}" );
 	}

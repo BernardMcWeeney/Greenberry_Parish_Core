@@ -4,7 +4,7 @@ Tags: parish, catholic, church, mass times, events, liturgical
 Requires at least: 6.6
 Tested up to: 6.7
 Requires PHP: 8.2
-Stable tag: 15.4.0
+Stable tag: 15.6.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,6 +110,56 @@ Parish Core provides a complete solution for managing your Catholic parish websi
 7. Use shortcodes in your pages
 
 == Changelog ==
+
+= 15.6.2 =
+* Route all feast-day requests and calendar imports through the authenticated Catholic API over HTTPS.
+* Preserve existing feast shortcodes, dashboard, slider, imported events and sync settings.
+* Reject wrong-date feast responses and ignore legacy direct-provider caches.
+
+= 15.6.1 =
+* Remove raw settings and the readings API key from browser-side admin configuration.
+* Isolate emailed PDF attachments in private temporary directories outside known web roots.
+* Add regression coverage for staff-page credential exposure, certificate action authorization and CSRF checks.
+
+= 15.6.0 =
+* Use the site logo on certificate PDFs instead of the cross.
+* Share certificate access with administrators, editors and contributors; remove priest-account setup.
+* Refine the certificate workspace and add a Settings tab for email, retention and stationery.
+* Email PDF attachments to the parish office by default, with a per-certificate override.
+* Optional delete-after-email removes the issued record only after mail transport accepts the attachment; failed sends retain a retryable record.
+
+= 15.5.5 =
+* Use the Catholic API's direct Worker hostname for server-to-server requests so domain-level Bot Fight Mode cannot challenge WordPress hosts.
+* Existing API keys, endpoints and cached data remain compatible.
+
+= 15.5.4 =
+* Consolidated certificate screens under one Parish > Certificates menu entry.
+* Templates, issued certificates, stationery and access settings are reached inside Certificates.
+* Keep certificate menus grouped when menu flattening is enabled and preserve priest-only permissions.
+
+= 15.5.3 =
+* Refresh expired readings in background jobs instead of blocking frontend and dashboard renders.
+* Load only the active Parish admin screen module and remove the duplicate app bootstrap.
+* Avoid autoloading large saved API responses and deduplicate overlapping refresh jobs.
+* Skip pagination count queries in event blocks that do not display pagination.
+* Back off briefly after calendar source failures instead of retrying for every visitor.
+
+= 15.5.2 =
+* Removed obsolete calendar calculations, compatibility handlers and duplicate Rosary Today renderer.
+* Dashboard and slider use the same Catholic API calendar as liturgical shortcodes.
+* Updated readings admin messages and rosary API dependency status.
+
+= 15.5.1 =
+* Liturgical day, week and rosary schedules now use the authenticated Catholic Readings API.
+* Removed local calendar calculations and invalidate previously calculated caches on upgrade.
+* Liturgical shortcodes validate dated API responses and share the existing readings API key.
+
+= 15.5.0 =
+* Replaced the Forms and Certs module with private parish certificates.
+* Added priest-account access selection, Gutenberg template fields and searchable issued certificates.
+* Added portrait A4 baptism, marriage and marriage-notification starters based on the supplied examples.
+* Added immutable certificate snapshots, corrected copies and private PDF printing/downloads.
+* Removed public forms, submissions, shortcodes, email actions and Turnstile configuration.
 
 = 15.4.0 =
 * Added Parish Forms and Certs with private certificate templates, shared stationery, PDF printing and email.

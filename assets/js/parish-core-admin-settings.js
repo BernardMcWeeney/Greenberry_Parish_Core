@@ -295,7 +295,7 @@
 			{ key: 'enable_groups', label: 'Parish Groups' },
 			{ key: 'enable_newsletters', label: 'Newsletters' },
 			{ key: 'enable_newsletter_designer', label: 'Newsletter Designer' },
-			{ key: 'enable_forms_and_certs', label: 'Parish Forms and Certs' },
+			{ key: 'enable_forms_and_certs', label: 'Certificates' },
 			{ key: 'enable_news', label: 'News / Posts' },
 			{ key: 'enable_gallery', label: 'Gallery' },
 			{ key: 'enable_reflections', label: 'Reflections' },

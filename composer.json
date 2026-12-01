@@ -1,6 +1,6 @@
 {
     "name": "greenberry/parish-core",
-    "description": "PDF generation for Parish Forms and Certs.",
+    "description": "Private PDF generation for parish certificates.",
     "license": "GPL-2.0-or-later",
     "require": {
         "php": ">=8.2",

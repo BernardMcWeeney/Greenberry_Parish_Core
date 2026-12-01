@@ -1,82 +1,59 @@
-@page { margin: 13mm; }
+@page { margin: 12mm; }
 
-body {
-	margin: 0;
-	color: #23262b;
-	font: 11pt/1.5 'DejaVu Serif', serif;
-}
-
-.certificate {
-	border: 3pt double #80673f;
-	padding: 11mm 12mm;
-}
-
-.certificate-portrait { min-height: 244mm; }
-
-.certificate-header {
-	text-align: center;
-	padding-bottom: 4mm;
-	border-bottom: .6pt solid #b39a6d;
-}
-
-.certificate-cross {
-	color: #80673f;
-	font: 24pt 'DejaVu Sans', sans-serif;
-	line-height: 1;
-	margin: 0 0 3mm;
-}
-
-.certificate-parish {
-	font-size: 15pt;
-	font-weight: bold;
-}
-
-.certificate-diocese {
-	margin-top: 1mm;
-	color: #4e4e53;
-	font-size: 10pt;
-}
-
-.certificate h1 {
-	text-align: center;
-	font-size: 21pt;
-	line-height: 1.18;
-	color: #293141;
-	margin: 5mm 0 6mm;
-}
-
-.certificate-body { margin-bottom: 6mm; }
-.certificate-body p { margin: 0 0 2.6mm; overflow-wrap: break-word; }
-.certificate-body h2 { font-size: 14pt; margin: 4mm 0 2mm; }
-.certificate-body h3 { font-size: 12pt; margin: 3mm 0 1mm; }
-.certificate-body hr { border: 0; border-top: .6pt solid #b39a6d; }
+body { margin: 0; color: #202a25; font: 10pt/1.35 'DejaVu Serif', serif; }
+.certificate { border: 3pt double #9f812d; padding: 7mm 8mm; }
+.certificate-header { text-align: center; padding-bottom: 3mm; }
+.certificate-parish { color: #075438; font-size: 16pt; font-weight: bold; }
+.certificate-diocese { margin-top: 1mm; color: #4e594f; font: 8pt 'DejaVu Sans', sans-serif; letter-spacing: 1.5pt; text-transform: uppercase; }
+.certificate h1 { text-align: center; font-size: 17pt; line-height: 1.2; color: #fff; background: #075438; border-top: 1pt solid #b99b45; border-bottom: 1pt solid #b99b45; padding: 3mm 1mm; margin: 2mm 0 4mm; }
+.certificate-body { margin-bottom: 4mm; }
+.certificate-body p { margin: 0 0 2.5mm; overflow-wrap: break-word; }
+.certificate-body h2 { font-size: 13pt; margin: 3mm 0 2mm; }
+.certificate-body h3 { font-size: 11pt; margin: 3mm 0 1mm; }
+.certificate-body hr { border: 0; border-top: .6pt solid #b99b45; }
 .certificate-body .has-text-align-center { text-align: center; }
 .certificate-body .has-text-align-right { text-align: right; }
+.certificate-body .has-small-font-size { font-size: 8pt; }
+.certificate-body .has-medium-font-size { font-size: 12pt; }
+.certificate-body .has-large-font-size { font-size: 16pt; }
+.certificate-body .has-x-large-font-size { font-size: 20pt; }
 .certificate-body .wp-block-columns { display: table; width: 100%; table-layout: fixed; }
-.certificate-body .wp-block-column { display: table-cell; width: auto; padding-right: 4mm; vertical-align: top; }
-.certificate-body table { border-collapse: collapse; width: 100%; }
-.certificate-body td, .certificate-body th { border: .5pt solid #b39a6d; padding: 1mm 2mm; }
-
-.certificate-footer {
-	border-top: .6pt solid #b39a6d;
-	page-break-inside: avoid;
-}
-
-.certificate-signatures { width: 100%; margin: 4mm 0 0; }
+.certificate-body .wp-block-column { display: table-cell; padding-right: 4mm; vertical-align: top; }
+.certificate-body figure { margin: 0 0 3mm; }
+.certificate-body table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.certificate-body td, .certificate-body th { border: .5pt solid #c4cfc6; padding: 1.3mm 2mm; vertical-align: top; overflow-wrap: break-word; }
+.certificate-body tr { page-break-inside: avoid; }
+.certificate-body .certificate-details td { border: 0; border-bottom: .5pt solid #c4cfc6; }
+.certificate-body .certificate-details td:first-child { width: 36%; color: #075438; font: bold 8pt/1.4 'DejaVu Sans', sans-serif; padding-left: 0; }
+.certificate-body .certificate-details td:last-child { width: 64%; min-height: 4mm; }
+.certificate-body .certificate-subheading { color: #886b23; font: bold 8pt/1.4 'DejaVu Sans', sans-serif; text-transform: uppercase; text-align: center; letter-spacing: .6pt; margin-bottom: 3mm; }
+.certificate-acknowledgement { border-top: 1pt dashed #9f812d; margin-top: 4mm; padding-top: 3mm; page-break-inside: avoid; }
+.certificate-footer { page-break-inside: avoid; }
+.certificate-signatures { width: 100%; margin: 3mm 0 0; }
 .certificate-signatures td:first-child { width: 65%; vertical-align: bottom; }
 .certificate-signatures td:last-child { text-align: right; }
-.certificate-signature { width: 80%; border-top: .6pt solid #5f5950; margin: 10mm 0 0; padding-top: 1mm; font-size: 9pt; }
-.certificate-seal { display: inline-block; min-width: 21mm; border: .6pt solid #b39a6d; text-align: center; padding: 8mm 2mm; font-size: 8pt; color: #4e4e53; }
-.certificate-address, .certificate-preview { text-align: center; font-size: 9pt; margin: 4mm 0 0; }
+.certificate-signature { width: 85%; border-top: .6pt solid #5f5950; margin: 10mm 0 0; padding-top: 1mm; font: 8pt 'DejaVu Sans', sans-serif; }
+.certificate-seal { display: inline-block; min-width: 25mm; border: .6pt solid #b99b45; text-align: center; padding: 8mm 2mm; font: 8pt 'DejaVu Sans', sans-serif; color: #4e594f; }
+.certificate-address, .certificate-preview { text-align: center; font-size: 8pt; margin: 4mm 0 0; }
 .certificate-preview { color: #904524; font-weight: bold; }
-
-.certificate-landscape { min-height: 165mm; padding: 7mm 11mm; font-size: 10.5pt; line-height: 1.35; }
-.certificate-landscape .certificate-header { padding-bottom: 2mm; }
-.certificate-landscape .certificate-cross { font-size: 19pt; margin-bottom: 1mm; }
-.certificate-landscape h1 { font-size: 19pt; margin: 3mm 0 3mm; }
-.certificate-landscape .certificate-body { margin-bottom: 3mm; }
-.certificate-landscape .certificate-body p { margin-bottom: 2mm; }
-.certificate-landscape .certificate-signatures { margin-top: 2mm; }
-.certificate-landscape .certificate-signature { margin-top: 6mm; }
+.certificate-landscape { padding: 5mm 8mm; font-size: 9pt; line-height: 1.25; }
+.certificate-landscape .certificate-header { padding-bottom: 1mm; }
+.certificate-landscape h1 { font-size: 15pt; padding: 2mm; margin: 1mm 0 2mm; }
+.certificate-landscape .certificate-body td { padding-top: .6mm; padding-bottom: .6mm; }
+.certificate-landscape .certificate-body p { margin-bottom: 1.5mm; }
 .certificate-landscape .certificate-seal { padding: 4mm 2mm; }
-.certificate-landscape .certificate-address, .certificate-landscape .certificate-preview { margin-top: 2mm; }
+
+.certificate-compact { font-size: 9pt; line-height: 1.25; }
+.certificate-compact td { padding: .65mm 1.5mm; }
+.certificate-compact .certificate-details td:first-child { font-size: 7.5pt; }
+.certificate-compact figure { margin-bottom: 2mm; }
+.certificate-compact p { margin-bottom: 2mm; }
+.certificate-compact .certificate-subheading { margin-bottom: 2mm; }
+
+.certificate-body .certificate-signoff > .wp-block-column:first-child { width: 72%; }
+.certificate-body .certificate-signoff > .wp-block-column:last-child { width: 28%; padding-right: 0; }
+.certificate-body .certificate-signoff .certificate-details td:first-child { width: 41%; }
+.certificate-body .certificate-signoff .certificate-details td:last-child { width: 59%; }
+.certificate-body .certificate-stamp { border: .6pt solid #b99b45; height: 21mm; padding: 2mm 1mm; text-align: center; color: #4e594f; font: 7pt 'DejaVu Sans', sans-serif; }
+
+.certificate-logo { display: block; max-width: 24mm; max-height: 20mm; margin: 0 auto 2mm; }

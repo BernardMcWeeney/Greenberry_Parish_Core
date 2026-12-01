@@ -176,6 +176,7 @@ class Parish_Admin_UI {
 			'parish-mass-times',
 			'parish-readings',
 			'parish-settings',
+			'parish-forms-certs',
 		);
 
 		$items_by_slug = array();
@@ -274,6 +275,7 @@ class Parish_Admin_UI {
 			'parish-core',
 			'parish-readings',
 			'parish-settings',
+			'parish-forms-certs',
 		);
 
 		$position = 4;

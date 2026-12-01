@@ -552,15 +552,7 @@ class Parish_Slider {
 		}
 
 		if ( empty( $season ) ) {
-			$season = $this->calculate_liturgical_season();
-		}
-
-		// Calculate cycles if not provided.
-		if ( empty( $sunday_cycle ) ) {
-			$sunday_cycle = $this->calculate_sunday_cycle();
-		}
-		if ( empty( $weekday_cycle ) ) {
-			$weekday_cycle = $this->calculate_weekday_cycle();
+			return null;
 		}
 
 		$season_descriptions = array(
@@ -622,8 +614,7 @@ class Parish_Slider {
 	/**
 	 * Get rosary slide data with custom image support.
 	 *
-	 * Uses Parish_Rosary_Schedule for reliable mystery set determination
-	 * instead of external API which can be inconsistent.
+	 * Uses the shared Catholic Readings API schedule.
 	 */
 	public function get_rosary_slide_data( array $settings = array() ): ?array {
 		$series = '';
@@ -1139,76 +1130,6 @@ class Parish_Slider {
 			'image'       => get_the_post_thumbnail_url( $post->ID, 'full' ),
 			'meta'        => array( 'post_id' => $post->ID ),
 		);
-	}
-
-	// ==========================================================================
-	// CALCULATION HELPERS
-	// ==========================================================================
-
-	/**
-	 * Calculate liturgical season (fallback).
-	 */
-	private function calculate_liturgical_season(): string {
-		$now   = new \DateTime( 'now', new \DateTimeZone( wp_timezone_string() ) );
-		$year  = (int) $now->format( 'Y' );
-		$month = (int) $now->format( 'n' );
-		$day   = (int) $now->format( 'j' );
-
-		$easter = new \DateTime( "{$year}-03-21" );
-		$easter->modify( '+' . easter_days( $year ) . ' days' );
-
-		$ash_wed = clone $easter;
-		$ash_wed->modify( '-46 days' );
-
-		$pentecost = clone $easter;
-		$pentecost->modify( '+49 days' );
-
-		$christmas = new \DateTime( "{$year}-12-25" );
-		$advent    = clone $christmas;
-		$dow       = (int) $christmas->format( 'N' );
-		$advent->modify( '-' . ( 21 + ( $dow % 7 ) ) . ' days' );
-
-		if ( $now >= $advent && $month === 12 && $day < 25 ) {
-			return 'Advent';
-		}
-		if ( ( $month === 12 && $day >= 25 ) || ( $month === 1 && $day <= 13 ) ) {
-			return 'Christmas';
-		}
-		if ( $now >= $ash_wed && $now < $easter ) {
-			return 'Lent';
-		}
-		if ( $now >= $easter && $now <= $pentecost ) {
-			return 'Easter';
-		}
-
-		return 'Ordinary Time';
-	}
-
-	/**
-	 * Calculate Sunday cycle (A, B, or C).
-	 */
-	private function calculate_sunday_cycle(): string {
-		$year      = (int) current_time( 'Y' );
-		$remainder = $year % 3;
-
-		switch ( $remainder ) {
-			case 0:
-				return 'C';
-			case 1:
-				return 'A';
-			case 2:
-				return 'B';
-			default:
-				return 'A';
-		}
-	}
-
-	/**
-	 * Calculate weekday cycle (I or II).
-	 */
-	private function calculate_weekday_cycle(): string {
-		$year = (int) current_time( 'Y' );
-		return ( $year % 2 === 0 ) ? 'II' : 'I';
 	}
 
 	// ==========================================================================

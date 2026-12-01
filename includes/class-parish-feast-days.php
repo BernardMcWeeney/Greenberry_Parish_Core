@@ -2,10 +2,9 @@
 /**
  * Feast Days API Integration.
  *
- * Integrates with calapi.inadiutorium.cz to fetch Catholic liturgical calendar data
- * and populate parish events with feast days.
+ * Uses the authenticated Catholic API to fetch liturgical calendar data and
+ * populate parish events with feast days.
  *
- * @link http://calapi.inadiutorium.cz/api-doc
  * @package ParishCore
  */
 
@@ -26,17 +25,9 @@ class Parish_Feast_Days {
 	private static ?Parish_Feast_Days $instance = null;
 
 	/**
-	 * API roots.
+	 * Fixed HTTPS Catholic API endpoint. Provider access is handled by the Worker.
 	 */
-	private const API_ROOTS = array(
-		'http://calapi.inadiutorium.cz/api/v0/en/calendars',
-		'https://calapi.inadiutorium.cz/api/v0/en/calendars',
-	);
-
-	/**
-	 * Calendar IDs to try in order.
-	 */
-	private const API_CALENDARS = array( 'default', 'general-en' );
+	private const API_ROOT = 'https://catholic-readings-api.greenberry.workers.dev/api/v1/feast-days';
 
 	/**
 	 * Cache duration in seconds (24 hours).
@@ -179,11 +170,15 @@ class Parish_Feast_Days {
 		if ( ! parish_is_valid_date( $date ) ) {
 			return null;
 		}
-		$cache_key = 'parish_feast_' . $date;
+		$cache_key = 'parish_feast_api_v1_' . $date;
 		$cached    = get_transient( $cache_key );
 
 		if ( false !== $cached ) {
 			return $cached;
+		}
+
+		if ( get_transient( $cache_key . '_retry' ) ) {
+			return null;
 		}
 
 		// Parse date components.
@@ -209,6 +204,7 @@ class Parish_Feast_Days {
 			if ( ! empty( $errors ) ) {
 				error_log( 'Parish Feast Days: Day API failed - ' . implode( ' | ', $errors ) );
 			}
+			set_transient( $cache_key . '_retry', true, 5 * MINUTE_IN_SECONDS );
 			return null;
 		}
 
@@ -232,7 +228,7 @@ class Parish_Feast_Days {
 		if ( $year < 1900 || $year > 2100 || $month < 1 || $month > 12 ) {
 			return array();
 		}
-		$cache_key = sprintf( 'parish_feasts_%d_%02d', $year, $month );
+		$cache_key = sprintf( 'parish_feasts_api_v1_%d_%02d', $year, $month );
 		$cached    = get_transient( $cache_key );
 
 		if ( false !== $cached ) {
@@ -254,6 +250,8 @@ class Parish_Feast_Days {
 			if ( ! empty( $errors ) ) {
 				error_log( 'Parish Feast Days: Monthly API failed - ' . implode( ' | ', $errors ) );
 			}
+			// Briefly cache failure so each calendar viewer does not repeat a failed request.
+			set_transient( $cache_key, array(), 5 * MINUTE_IN_SECONDS );
 			return array();
 		}
 
@@ -293,13 +291,7 @@ class Parish_Feast_Days {
 	 * @return array
 	 */
 	private function build_day_urls( string $year, string $month, string $day ): array {
-		$urls = array();
-		foreach ( self::API_ROOTS as $root ) {
-			foreach ( self::API_CALENDARS as $calendar ) {
-				$urls[] = sprintf( '%s/%s/%d/%d/%d', $root, $calendar, (int) $year, (int) $month, (int) $day );
-			}
-		}
-		return $urls;
+		return array( sprintf( '%s/%04d-%02d-%02d', self::API_ROOT, (int) $year, (int) $month, (int) $day ) );
 	}
 
 	/**
@@ -310,13 +302,7 @@ class Parish_Feast_Days {
 	 * @return array
 	 */
 	private function build_month_urls( int $year, int $month ): array {
-		$urls = array();
-		foreach ( self::API_ROOTS as $root ) {
-			foreach ( self::API_CALENDARS as $calendar ) {
-				$urls[] = sprintf( '%s/%s/%d/%d', $root, $calendar, $year, $month );
-			}
-		}
-		return $urls;
+		return array( sprintf( '%s/%04d-%02d', self::API_ROOT, $year, $month ) );
 	}
 
 	/**
@@ -327,12 +313,16 @@ class Parish_Feast_Days {
 	 * @return array{success:bool,data:mixed,error:string}
 	 */
 	private function request_json( string $url, int $timeout ): array {
+		$key = trim( Parish_Core::get_setting( 'readings_api_key', '' ) );
+		if ( '' === $key ) {
+			return array( 'success' => false, 'data' => null, 'error' => 'Catholic API key not configured.' );
+		}
 		$response = wp_remote_get(
-			$url,
+			add_query_arg( 'api_key', $key, $url ),
 			array(
 				'timeout'     => $timeout,
-				'redirection' => 5,
-				'headers'     => array( 'Accept' => 'application/json' ),
+				'redirection' => 0,
+				'headers'     => array( 'Accept' => 'application/json', 'Authorization' => 'Bearer ' . $key ),
 			)
 		);
 
@@ -340,7 +330,7 @@ class Parish_Feast_Days {
 			return array(
 				'success' => false,
 				'data'    => null,
-				'error'   => sprintf( 'Request error for %s: %s', $url, $response->get_error_message() ),
+				'error'   => 'Catholic feast calendar request failed.',
 			);
 		}
 
@@ -349,7 +339,7 @@ class Parish_Feast_Days {
 			return array(
 				'success' => false,
 				'data'    => null,
-				'error'   => sprintf( 'HTTP %d for %s', (int) $code, $url ),
+				'error'   => sprintf( 'Catholic feast calendar returned HTTP %d.', (int) $code ),
 			);
 		}
 
@@ -359,7 +349,7 @@ class Parish_Feast_Days {
 			return array(
 				'success' => false,
 				'data'    => null,
-				'error'   => sprintf( 'Invalid JSON for %s', $url ),
+				'error'   => 'Invalid JSON from Catholic feast calendar.',
 			);
 		}
 
@@ -577,7 +567,7 @@ class Parish_Feast_Days {
 			}
 
 			// Force fresh month data during sync to avoid stale empty cache blocking event creation.
-			delete_transient( sprintf( 'parish_feasts_%d_%02d', $year, $month ) );
+			delete_transient( sprintf( 'parish_feasts_api_v1_%d_%02d', $year, $month ) );
 			$feast_days = $this->fetch_month( $year, $month );
 
 			$month_key = sprintf( '%04d-%02d', $year, $month );

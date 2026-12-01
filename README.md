@@ -2,7 +2,7 @@
 
 A comprehensive parish management system for Catholic parishes built for WordPress.
 
-**Version:** 15.4.0
+**Version:** 15.6.2
 **Requires WordPress:** 6.6+
 **Requires PHP:** 8.2+
 **License:** GPL v2 or later
@@ -61,22 +61,65 @@ The plugin registers the following custom post types for managing parish content
 
 Open an older issue to edit or print its existing layout.
 
-### Parish Forms and Certs
+### Certificates
 
-1. Enable **Parish Forms and Certs** under **Parish → Settings → Features**, then open **Parish → Parish Forms and Certs** as an administrator.
-2. Create a baptism, marriage or marriage notification starter, or add a blank certificate template. Edit the document body in Gutenberg. Open **Parish Office Fields** to add fields, copy merge tokens such as `{{full_name}}`, choose A4 orientation and preview the saved template.
-3. Set the parish heading, subtitle, footer, signature label and seal box under **Stationery and Turnstile**. New certificates use this shared stationery. Issued entries retain the document and stationery used when they were created.
-4. Choose **Issue a certificate**, fill the private office form and create the document. Open the PDF to print, download it, or enter the recipient and send it using your WordPress mail setup. The signature line and seal box are ready for the parish office to complete.
-5. For a public form, create a Prayer Intention or Altar List starter, or build your own fields in Gutenberg. Configure a Cloudflare Turnstile widget for the WordPress site hostname under **Stationery and Turnstile**, publish the form and paste its `[parish_form id="123"]` shortcode onto a page. Replies appear privately under **Office Entries**.
+1. Enable **Certificates** under **Parish → Settings → Features**.
+2. Administrators, editors and contributors can use **Parish → Certificates**. The page has Create, Templates, Issued certificates and Settings tabs; there is no priest-account setup.
+3. Open **Parish → Certificates** with an administrator, editor or contributor account. Three editable starters are installed automatically: **Birth and Baptismal Certificate**, **Certificate of Marriage**, and **Notification of Marriage**. All use portrait A4 and contain the fields from the supplied examples. The notification includes a return acknowledgement and both parish stamp areas.
+4. Open the **Settings** tab to set the parish name, diocese, office address, signature label and seal label. These default to the site’s parish settings.
+5. Choose **Create certificate**, enter the register details and create it. The issue date defaults to today in the WordPress timezone. When retaining records, open the saved PDF to check and print, or download it. When delete-after-email is selected, use the PDF attachment in the office mailbox instead. The paper copy has space for a handwritten signature and parish seal.
 
-Certificates and submissions are restricted to administrators. PDFs are generated on demand. The email attachment is temporary. A host may provide the Turnstile credentials through the `PARISH_TURNSTILE_SITE_KEY` and `PARISH_TURNSTILE_SECRET_KEY` constants instead of the settings page.
+To customise a template, choose **Edit template**. Edit its wording and tables in Gutenberg; open the **Certificate fields** toolbar button to change inputs, required fields, A4 orientation or the automatic signature/seal footer. Place a token such as `{{full_name}}` in a paragraph or table cell where the entered value should appear. The editor flags undefined tokens and duplicate field keys. Save before using **Preview saved template PDF**. Supported blocks include paragraphs, headings, tables, lists, columns, groups, quotes, separators and spacers. The green and gold print frame is shared; the PDF preview shows the final print layout.
+
+The private archive is searchable by certificate title and the person’s name. **Create a corrected copy** prefills saved details and creates a separate record using the current template. Issued certificates retain their original wording, values, stationery, orientation, issuing user and timestamp even after a template changes. Old issued certificate records remain printable. The former public forms, submission endpoint, shortcodes and Turnstile setup have been removed; existing stored submissions are retained in the database rather than deleted. The internal feature and storage keys keep their legacy names for upgrade compatibility.
+
+PDFs are generated on demand behind authenticated `wp-admin` actions with capability and nonce checks. They are not saved in the public uploads directory. Gutenberg’s template REST endpoints are restricted to administrators, editors and contributors; issued records have no REST endpoint.
+
+To build an installable ZIP with the PDF library, run `npm run plugin-zip` (Composer and PHP DOM/Mbstring are required). Run the certificate integration checks only on a disposable WordPress installation with `PARISH_REVIEW_TEST_SITE` enabled: `php tests/certificates-regression.php /path/to/wordpress`. An optional second path writes sample PDFs for print-layout review.
+
+New certificates embed a snapshot of the site logo (falling back to the Parish logo
+or site icon). In **Certificates → Settings**, email to the parish office is on by
+default; the office address defaults to the Parish email. Each issue form can
+switch emailing off unless delete-after-email is enabled. The optional deletion
+setting is off by default and does not bulk-delete existing records. After
+WordPress accepts an email, it permanently removes that issued record and its
+fields; attachments are temporary, private files removed after each send attempt.
+A failed email keeps the record and offers a retry. WordPress accepting mail does
+not confirm inbox delivery; mail logs, mailbox copies and hosting backups are
+outside this plugin's retention control.
+
 
 ### Liturgical Features
 
 - Daily readings integration
-- Feast day calculations
+- Feast day calendar integration
 - Rosary scheduling and content
 - Liturgical calendar support
+
+The liturgical and rosary shortcodes use the authenticated Catholic Readings API at
+`https://catholic-readings-api.greenberry.workers.dev/api/v1/`. Configure the existing
+Readings API key in Parish Core settings. `[liturgical_day]`, `[liturgical_week]`,
+`[rosary_days]`, `[rosary_today]`, `[rosary_full]`, `[rosary_week]` and
+`[rosary_series]` use the API calendar and seasonal schedules. Old calculated
+caches are ignored automatically. If current API data is unavailable, the plugin
+shows an unavailable message rather than calculating a replacement calendar.
+
+`[feast_day_details]`, the feast slider, dashboard and optional event imports also
+use the same authenticated HTTPS Catholic API. No shortcode or sync setting
+changes are needed. Existing imported events are preserved. The Worker caches a
+validated general-en calendar month centrally and serves daily/monthly data;
+WordPress no longer contacts the old calendar provider directly. The provider
+connection from the Worker remains HTTP because that source has no working HTTPS
+listener; this change does not provide encryption for that upstream connection.
+
+
+Expired or missing reading/calendar data queues a deduplicated WP-Cron refresh.
+Rendering uses saved readings immediately; liturgical data from another date and
+legacy calculated data remain hidden until a current API response is available.
+Manual Fetch actions still refresh immediately. Keep WP-Cron or a hosting-provided
+cron runner enabled so queued work can run. Large saved API responses are excluded
+from WordPress's autoloaded options on the next admin visit after upgrading.
+
 
 ### Admin Features
 
@@ -179,6 +222,12 @@ add_action( 'parish_schedule_cache_cleared', 'your_function' );
 ```
 
 ## Changelog
+
+### 15.6.2
+
+- Route feast-day displays and calendar imports through the authenticated HTTPS Catholic API.
+- Retain the existing shortcode, slider, dashboard and event-sync behavior.
+- Validate current feast dates and replace legacy direct-provider caches.
 
 ### 8.9.0
 

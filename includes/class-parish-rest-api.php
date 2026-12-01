@@ -655,8 +655,10 @@ class Parish_REST_API {
 	}
 
 	private function get_liturgical_info(): array {
-		$info = array( 'date' => current_time( 'Y-m-d' ), 'formatted_date' => current_time( 'l, F j, Y' ), 'season' => $this->calculate_liturgical_season(), 'week' => $this->get_liturgical_week(), 'color' => '', 'feast_day' => '', 'celebrations' => array() );
+		$info = array( 'date' => current_time( 'Y-m-d' ), 'formatted_date' => current_time( 'l, F j, Y' ), 'season' => '', 'week' => null, 'color' => '', 'feast_day' => '', 'celebrations' => array() );
 		if ( class_exists( 'Parish_Readings' ) ) {
+			$day = Parish_Readings::instance()->get_reading( 'liturgy_day' );
+			$info['season'] = $day['season'] ?? '';
 			$fd = Parish_Readings::instance()->get_reading( 'feast_day_details' );
 			if ( ! empty( $fd['celebrations'] ) ) {
 				$info['celebrations'] = $fd['celebrations'];
@@ -667,38 +669,6 @@ class Parish_REST_API {
 			}
 		}
 		return $info;
-	}
-
-	private function calculate_liturgical_season(): string {
-		$now = new \DateTime( 'now', new \DateTimeZone( wp_timezone_string() ) );
-		$year = (int) $now->format( 'Y' );
-		$month = (int) $now->format( 'n' );
-		$day = (int) $now->format( 'j' );
-		$easter = new \DateTime( "{$year}-03-21" );
-		$easter->modify( '+' . easter_days( $year ) . ' days' );
-		$ash_wed = clone $easter; $ash_wed->modify( '-46 days' );
-		$pentecost = clone $easter; $pentecost->modify( '+49 days' );
-		$christmas = new \DateTime( "{$year}-12-25" );
-		$advent = clone $christmas;
-		$dow = (int) $christmas->format( 'N' );
-		$advent->modify( '-' . ( 21 + ( $dow % 7 ) ) . ' days' );
-		if ( $now >= $advent && $month === 12 && $day < 25 ) return 'Advent';
-		if ( ( $month === 12 && $day >= 25 ) || ( $month === 1 && $day <= 13 ) ) return 'Christmas';
-		if ( $now >= $ash_wed && $now < $easter ) return 'Lent';
-		if ( $now >= $easter && $now <= $pentecost ) return 'Easter';
-		return 'Ordinary Time';
-	}
-
-	private function get_liturgical_week(): ?int {
-		if ( $this->calculate_liturgical_season() !== 'Ordinary Time' ) return null;
-		$now = new \DateTime( 'now', new \DateTimeZone( wp_timezone_string() ) );
-		$year = (int) $now->format( 'Y' );
-		$easter = new \DateTime( "{$year}-03-21" );
-		$easter->modify( '+' . easter_days( $year ) . ' days' );
-		$pentecost = clone $easter; $pentecost->modify( '+49 days' );
-		if ( $now > $pentecost ) return min( 34, (int) ceil( $now->diff( $pentecost )->days / 7 ) + 9 );
-		$epiphany = new \DateTime( "{$year}-01-06" );
-		return min( 8, (int) ceil( $now->diff( $epiphany )->days / 7 ) + 1 );
 	}
 
 	private function get_recent_posts( string $pt, int $count, string $feature ): array {

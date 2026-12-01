@@ -73,6 +73,23 @@ $tests['Saving feature switches preserves the existing readings key and rejects 
 		Parish_Core::update_settings( $settings );
 	}
 };
+
+$tests['Parish admin pages never serialize the readings API key to browser JavaScript'] = function () {
+	$settings = Parish_Core::get_settings();
+	try {
+		require_once PARISH_CORE_PATH . 'includes/class-parish-assets.php';
+		Parish_Core::update_settings( array( 'readings_api_key' => 'security-test-private-api-value' ) );
+		foreach ( array( 'administrator', 'editor', 'author', 'contributor' ) as $role ) {
+			wp_set_current_user( $GLOBALS['fixture_users'][ $role ] );
+			Parish_Assets::instance()->enqueue_admin_assets( 'toplevel_page_parish-core' );
+			$data = wp_scripts()->get_data( 'parish-admin-utils', 'data' );
+			review_check( is_string( $data ) && ! str_contains( $data, 'security-test-private-api-value' ), $role . ' received raw API key in browser script' );
+		}
+		review_check( 'security-test-private-api-value' === Parish_Core::get_setting( 'readings_api_key' ), 'Server-side key was altered' );
+	} finally {
+		Parish_Core::update_settings( $settings );
+	}
+};
 $tests['Contributors cannot publish Mass Times'] = function () {
 	wp_set_current_user( $GLOBALS['fixture_users']['contributor'] );
 	$r = review_request( 'POST', '/mass-times', array( 'start_datetime' => '2027-06-01T09:00' ) );

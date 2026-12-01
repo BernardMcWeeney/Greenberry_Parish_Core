@@ -110,6 +110,7 @@ class Parish_Sacrament_Events_Block {
 		$args = array(
 			'post_type'      => 'parish_event',
 			'posts_per_page' => $limit,
+			'no_found_rows'  => true,
 			'post_status'    => 'publish',
 			'has_password' => false,
 			'meta_query'     => array(

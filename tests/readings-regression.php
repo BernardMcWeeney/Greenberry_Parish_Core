@@ -24,6 +24,9 @@ define( 'HOUR_IN_SECONDS', 3600 );
 define( 'DAY_IN_SECONDS', 86400 );
 define( 'WEEK_IN_SECONDS', 604800 );
 define( 'WP_DEBUG', false );
+define( 'PARISH_CORE_PATH', dirname( __DIR__ ) . '/' );
+define( 'PARISH_CORE_URL', 'https://example.com/wp-content/plugins/parish-core/' );
+define( 'PARISH_CORE_VERSION', 'test' );
 
 require ABSPATH . 'wp-includes/plugin.php';
 require ABSPATH . 'wp-includes/class-wp-error.php';
@@ -33,6 +36,8 @@ require ABSPATH . 'wp-includes/shortcodes.php';
 function __( $text, $domain = '' ) { return $text; }
 function esc_html( $text ) { return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' ); }
 function esc_html__( $text, $domain = '' ) { return esc_html( $text ); }
+function esc_attr( $text ) { return esc_html( $text ); }
+function date_i18n( $format, $timestamp ) { return wp_date( $format ?: 'F j, Y', $timestamp ); }
 function wp_kses_post( $text ) { return $text; } // Rendering escaping is not under test.
 function sanitize_text_field( $text ) { return is_scalar( $text ) ? trim( strip_tags( (string) $text ) ) : ''; }
 function wp_json_encode( $value ) { return json_encode( $value ); }
@@ -40,6 +45,7 @@ function wp_timezone_string() { return $GLOBALS['test_timezone'] ?? 'Europe/Dubl
 function wp_timezone() { return new DateTimeZone( wp_timezone_string() ); }
 function wp_date( $format, $timestamp = null ) { return ( new DateTimeImmutable( '@' . ( $timestamp ?? time() ) ) )->setTimezone( wp_timezone() )->format( $format ); }
 function current_time( $format ) { return wp_date( 'mysql' === $format ? 'Y-m-d H:i:s' : $format ); }
+function wp_doing_cron() { return $GLOBALS['test_doing_cron'] ?? true; }
 function is_wp_error( $value ) { return $value instanceof WP_Error; }
 function get_option( $key, $default = false ) { return $GLOBALS['test_options'][ $key ] ?? $default; }
 function update_option( $key, $value, $autoload = null ) { $GLOBALS['test_options'][ $key ] = $value; return true; }
@@ -82,6 +88,10 @@ function rest_ensure_response( $data ) { return new WP_REST_Response( $data ); }
 
 require getenv( 'PARISH_READINGS_SOURCE' ) ?: dirname( __DIR__ ) . '/includes/class-parish-readings.php';
 require dirname( __DIR__ ) . '/includes/class-parish-rest-api.php';
+require dirname( __DIR__ ) . '/includes/class-parish-rosary-data.php';
+require dirname( __DIR__ ) . '/includes/class-parish-rosary-schedule.php';
+require dirname( __DIR__ ) . '/includes/class-parish-rosary-shortcodes.php';
+require dirname( __DIR__ ) . '/includes/class-parish-slider.php';
 $readings = Parish_Readings::instance();
 $rest = Parish_REST_API::instance();
 
@@ -91,6 +101,9 @@ function reset_readings(): void {
 	$GLOBALS['test_transients'] = array();
 	$GLOBALS['test_requests'] = array();
 	$GLOBALS['test_timezone'] = 'Europe/Dublin';
+	$GLOBALS['test_doing_cron'] = true;
+	$GLOBALS['test_scripts'] = array();
+	$GLOBALS['test_inline'] = array();
 	$GLOBALS['test_http'] = fn() => response( array( 'content' => '<p>Current reading</p>' ) );
 	Parish_Core::$settings = array( 'readings_api_key' => 'test-key', 'readings_schedules' => '{}' );
 }
@@ -103,9 +116,9 @@ function seed_reading( $endpoint, $when = '2026-03-05 18:00:03', $data = null ):
 }
 
 $tests = array();
-$tests['All seven Catholic endpoints recover old options without WP-Cron'] = function () use ( $readings ) {
+$tests['All seven Catholic endpoints can recover old options in a background worker'] = function () use ( $readings ) {
 	foreach ( $readings->get_endpoints() as $endpoint => $config ) {
-		if ( ! empty( $config['local'] ) || isset( $config['base_url'] ) ) { continue; }
+		if ( ! empty( $config['liturgy'] ) || ! empty( $config['calendar'] ) || isset( $config['base_url'] ) ) { continue; }
 		seed_reading( $endpoint );
 		$html = $readings->render_shortcode( array(), '', $config['shortcode'] );
 		check( str_contains( $html, 'Current reading' ), $endpoint . ' served old content' );
@@ -206,21 +219,47 @@ $tests['Text payloads and wrapped Mass sections retain rendering compatibility']
 	check( $readings->fetch_endpoint( 'mass_reading_details' )['success'] );
 	check( str_contains( $readings->render_shortcode( array(), '', 'mass_reading_details' ), 'Wrapped gospel' ) );
 };
-$tests['Fetch All reports partial failures and still processes free/local endpoints without a key'] = function () use ( $readings ) {
+$tests['Fetch All requires a Catholic API key for liturgical endpoints as well as readings'] = function () use ( $readings ) {
 	Parish_Core::$settings['readings_api_key'] = '';
 	$GLOBALS['test_http'] = fn() => response( array( 'celebrations' => array() ) );
 	$result = $readings->fetch_all_readings();
 	check( ! $result['success'] );
 	check( count( $result['results'] ) === 11 );
-	foreach ( array( 'feast_day_details', 'liturgy_day', 'liturgy_week', 'rosary_days' ) as $key ) {
-		check( $result['results'][ $key ]['success'], $key );
+	foreach ( array( 'liturgy_day', 'liturgy_week', 'rosary_days', 'feast_day_details' ) as $key ) {
+		check( ! $result['results'][ $key ]['success'], $key );
 	}
+	check( count( $GLOBALS['test_requests'] ) === 0 );
+};
+$tests['Feast shortcode, dashboard and slider share the authenticated HTTPS Worker data'] = function () use ( $readings, $rest ) {
+	$data = array( 'date' => wp_date( 'Y-m-d' ), 'celebrations' => array( array( 'title' => 'Saint Andrew the Apostle', 'colour' => 'red', 'rank' => 'feast' ) ) );
+	$GLOBALS['test_http'] = fn() => response( $data );
+	check( $readings->fetch_endpoint( 'feast_day_details' )['success'] );
+	list( $url, $args ) = $GLOBALS['test_requests'][0];
+	check( $url === 'https://catholic-readings-api.greenberry.workers.dev/api/v1/feast-days/' . wp_date( 'Y-m-d' ) . '?api_key=test-key' );
+	check( $args['headers']['Authorization'] === 'Bearer test-key' && 0 === $args['redirection'] );
+	check( str_contains( $readings->render_shortcode( array(), '', 'feast_day_details' ), 'Saint Andrew the Apostle' ) );
+	seed_reading( 'liturgy_day', current_time( 'mysql' ), liturgy_payload() );
+	update_option( 'liturgy_day_source', 'catholic-api-v1' );
+	$info = ( new ReflectionMethod( $rest, 'get_liturgical_info' ) )->invoke( $rest );
+	check( $info['feast_day'] === 'Saint Andrew the Apostle' && $info['color'] === 'red' );
+	$slider = ( new ReflectionClass( Parish_Slider::class ) )->newInstanceWithoutConstructor();
+	$slide = $slider->get_feast_day_slide_data();
+	check( $slide['subtitle'] === 'Saint Andrew the Apostle' && $slide['meta']['colour_name'] === 'red' );
 	check( count( $GLOBALS['test_requests'] ) === 1 );
 };
-$tests['The free calendar never receives the Catholic API credential'] = function () use ( $readings ) {
-	$readings->fetch_endpoint( 'feast_day_details' );
-	list( $url, $args ) = $GLOBALS['test_requests'][0];
-	check( ! str_contains( $url, 'test-key' ) && ! isset( $args['headers']['Authorization'] ) );
+$tests['Invalid and previous-date feast payloads cannot overwrite the last successful day'] = function () use ( $readings ) {
+	$data = array( 'date' => wp_date( 'Y-m-d' ), 'celebrations' => array( array( 'title' => 'Correct feast', 'colour' => 'red' ) ) );
+	$GLOBALS['test_http'] = fn() => response( $data );
+	check( $readings->fetch_endpoint( 'feast_day_details' )['success'] );
+	foreach ( array( array( 'celebrations' => array() ), array_merge( $data, array( 'date' => '2000-01-01' ) ), array( 'error' => 'Unavailable' ) ) as $bad ) {
+		$GLOBALS['test_http'] = fn() => response( $bad );
+		check( ! $readings->fetch_endpoint( 'feast_day_details' )['success'] );
+		check( get_option( 'feast_day_details_content' ) === $data );
+	}
+	$GLOBALS['test_doing_cron'] = false;
+	update_option( 'feast_day_details_content', array_merge( $data, array( 'date' => '2000-01-01' ) ) );
+	delete_transient( 'feast_day_details_cache' );
+	check( null === $readings->get_reading( 'feast_day_details' ) );
 };
 $tests['API keys are trimmed for authentication and redacted from failures'] = function () use ( $readings ) {
 	Parish_Core::$settings['readings_api_key'] = ' test-key ';
@@ -308,6 +347,212 @@ $tests['Reschedule REST route reports when WordPress refuses to schedule a job']
 	} finally {
 		remove_filter( 'pre_schedule_event', $block );
 	}
+};
+
+function liturgy_payload( $kind = 'day', $date = null ) {
+	$data = array( 'date' => $date ?? wp_date( 'Y-m-d' ), 'season' => 'Advent', 'sunday-cycle' => 'B', 'weekday-cycle' => 'Season', 'loth-volume' => 'I' );
+	if ( 'day' === $kind ) { $data['rosary-series'] = 'Joyful'; }
+	if ( 'week' === $kind ) { $data['rosary-week'] = array( 'Sunday' => 'Joyful', 'Monday' => 'Joyful', 'Tuesday' => 'Sorrowful', 'Wednesday' => 'Glorious', 'Thursday' => 'Luminous', 'Friday' => 'Sorrowful', 'Saturday' => 'Joyful' ); }
+	if ( 'rosary-days' === $kind ) { $data = array( 'date' => $data['date'], 'season' => 'Advent', 'rosary-days' => array( 'Joyful' => array( 'Sunday', 'Monday', 'Saturday' ), 'Sorrowful' => array( 'Tuesday', 'Friday' ), 'Glorious' => array( 'Wednesday' ), 'Luminous' => array( 'Thursday' ) ) ); }
+	return $data;
+}
+$tests['Liturgical shortcodes call only the authenticated Catholic API and replace calculated caches'] = function () use ( $readings ) {
+	foreach ( array( 'liturgy_day' => 'day', 'liturgy_week' => 'week', 'rosary_days' => 'rosary-days' ) as $endpoint => $kind ) {
+		$old = array( 'date' => wp_date( 'Y-m-d' ), 'season' => 'Ordinary Time', 'sunday-cycle' => 'A', 'weekday-cycle' => 'II', 'loth-volume' => 'III/IV' );
+		seed_reading( $endpoint, current_time( 'mysql' ), $old );
+		set_transient( $endpoint . '_cache', $old, DAY_IN_SECONDS );
+		$GLOBALS['test_http'] = function ( $url, $args ) use ( $kind ) {
+			check( parse_url( $url, PHP_URL_HOST ) === 'catholic-readings-api.greenberry.workers.dev' );
+			check( parse_url( $url, PHP_URL_PATH ) === '/api/v1/liturgy/' . $kind . '/' . wp_date( 'Y-m-d' ) );
+			parse_str( parse_url( $url, PHP_URL_QUERY ), $query );
+			check( $query['api_key'] === 'test-key' );
+			return response( liturgy_payload( $kind ) );
+		};
+		$tag = $readings->get_endpoints()[ $endpoint ]['shortcode'];
+		$html = $readings->render_shortcode( array(), '', $tag );
+		check( str_contains( $html, 'Advent' ), $endpoint . ' did not show API season' );
+		check( ! str_contains( $html, 'Ordinary Time' ) && ! str_contains( $html, 'III/IV' ) );
+		check( get_option( $endpoint . '_source' ) === 'catholic-api-v1' );
+		$readings->render_shortcode( array(), '', $tag );
+	}
+	check( count( $GLOBALS['test_requests'] ) === 3 );
+	$html = $readings->render_shortcode( array(), '', 'liturgical_day' );
+	foreach ( array( 'Advent', 'Cycle:</strong> B', 'Cycle:</strong> Season', 'Volume I' ) as $expected ) { check( str_contains( $html, $expected ), $expected ); }
+};
+$tests['API failure never falls back to legacy calculations and does not hammer upstream'] = function () use ( $readings ) {
+	seed_reading( 'liturgy_day', current_time( 'mysql' ), liturgy_payload() );
+	$GLOBALS['test_http'] = fn() => response( array( 'error' => 'Unauthorized' ), 401 );
+	foreach ( range( 1, 3 ) as $unused ) {
+		check( null === $readings->get_reading( 'liturgy_day' ) );
+		check( '' === Parish_Rosary_Schedule::get_todays_mystery_set() );
+	}
+	check( count( $GLOBALS['test_requests'] ) === 1 );
+};
+$tests['Malformed and wrong-date liturgical JSON never replaces a successful API response'] = function () use ( $readings ) {
+	$GLOBALS['test_http'] = fn() => response( liturgy_payload() );
+	check( $readings->fetch_endpoint( 'liturgy_day' )['success'] );
+	foreach ( array( array( 'content' => 'not a day response' ), liturgy_payload( 'day', '2000-01-01' ), array_merge( liturgy_payload(), array( 'loth-volume' => 'III/IV' ) ) ) as $bad ) {
+		$GLOBALS['test_http'] = fn() => response( $bad );
+		check( ! $readings->fetch_endpoint( 'liturgy_day' )['success'] );
+		check( $readings->get_reading( 'liturgy_day', false ) === liturgy_payload() );
+	}
+};
+$tests['Dedicated rosary shortcodes and Sunday previews use the API schedule'] = function () use ( $readings ) {
+	$GLOBALS['test_http'] = function ( $url ) {
+		return response( liturgy_payload( str_contains( $url, '/week/' ) ? 'week' : 'day' ) );
+	};
+	check( str_contains( Parish_Rosary_Shortcodes::rosary_today( array() ), 'Joyful Mysteries' ) );
+	check( str_contains( Parish_Rosary_Shortcodes::rosary_today( array( 'force_day' => 'sun' ) ), 'Joyful Mysteries' ) );
+	check( Parish_Rosary_Schedule::get_week_schedule()['sunday']['mystery_set'] === 'joyful' );
+	check( count( $GLOBALS['test_requests'] ) === 2 );
+};
+$tests['Dated rosary lookups authenticate with Catholic API and keep current-day options separate'] = function () use ( $readings ) {
+	$GLOBALS['test_http'] = function ( $url ) {
+		check( parse_url( $url, PHP_URL_PATH ) === '/api/v1/liturgy/day/2026-12-06' );
+		return response( liturgy_payload( 'day', '2026-12-06' ) );
+	};
+	check( Parish_Rosary_Schedule::get_mystery_set_for_date( '2026-12-06' ) === 'joyful' );
+	check( Parish_Rosary_Schedule::get_mystery_set_for_date( '2026-12-06' ) === 'joyful' );
+	check( null === $readings->get_liturgy_day_for_date( '2026-02-30' ) );
+	check( ! get_option( 'liturgy_day_content' ) );
+	check( count( $GLOBALS['test_requests'] ) === 1 );
+};
+
+$tests['Dashboard and slider use the same API season and cycles as shortcodes'] = function () use ( $rest ) {
+	$GLOBALS['test_http'] = fn( $url ) => response( str_contains( $url, '/liturgy/' ) ? liturgy_payload() : array( 'celebrations' => array() ) );
+	$info = ( new ReflectionMethod( $rest, 'get_liturgical_info' ) )->invoke( $rest );
+	check( 'Advent' === $info['season'] );
+	check( null === $info['week'], 'The API does not provide a liturgical week number' );
+	$slider = ( new ReflectionClass( Parish_Slider::class ) )->newInstanceWithoutConstructor();
+	$slide = $slider->get_liturgical_season_slide_data();
+	check( 'Advent' === $slide['title'] && 'B' === $slide['meta']['sunday_cycle'] );
+	check( 'Season' === $slide['meta']['weekday_cycle'] && 'I' === $slide['meta']['loth_volume'] );
+};
+$tests['Missing API data does not manufacture a dashboard season or slider'] = function () use ( $rest ) {
+	$GLOBALS['test_http'] = fn() => response( array( 'error' => 'Unavailable' ), 503 );
+	$info = ( new ReflectionMethod( $rest, 'get_liturgical_info' ) )->invoke( $rest );
+	check( '' === $info['season'] && null === $info['week'] );
+	$slider = ( new ReflectionClass( Parish_Slider::class ) )->newInstanceWithoutConstructor();
+	check( null === $slider->get_liturgical_season_slide_data() );
+};
+$tests['Additional rosary status reflects its authenticated API dependency'] = function () use ( $readings ) {
+	$status = $readings->get_endpoints_status();
+	foreach ( array( 'rosary_today', 'rosary_week', 'rosary_series' ) as $key ) {
+		check( $status[ $key ]['requires_key'] && ! $status[ $key ]['has_data'] );
+	}
+	check( ! $status['rosary_mysteries']['requires_key'] );
+};
+
+$tests['Frontend rendering never waits on a slow API and queues only one refresh'] = function () use ( $readings ) {
+	$GLOBALS['test_doing_cron'] = false;
+	seed_reading( 'daily_readings' );
+	$GLOBALS['test_http'] = function () { usleep( 250000 ); return response( array( 'content' => 'Refreshed in background' ) ); };
+	$start = microtime( true );
+	for ( $i = 0; $i < 10; $i++ ) {
+		$html = $readings->render_shortcode( array(), '', 'daily_readings' );
+		check( str_contains( $html, 'Old March' ) );
+	}
+	$elapsed = ( microtime( true ) - $start ) * 1000;
+	check( ! $GLOBALS['test_requests'], 'Page rendering performed a blocking HTTP call' );
+	check( $elapsed < 200, 'Render should not wait for the simulated 250ms upstream delay' );
+	$jobs = 0;
+	foreach ( _get_cron_array() as $events ) { foreach ( $events['parish_refresh_reading'] ?? array() as $event ) { if ( $event['args'] === array( 'daily_readings' ) ) { $jobs++; } } }
+	check( 1 === $jobs );
+	echo sprintf( "  Background refresh benchmark: 10 renders %.1f ms; blocking API calls: 0\n", $elapsed );
+	do_action( 'parish_refresh_reading', 'daily_readings' );
+	check( count( $GLOBALS['test_requests'] ) === 1 );
+	check( str_contains( $readings->render_shortcode( array(), '', 'daily_readings' ), 'Refreshed in background' ) );
+};
+$tests['Missing liturgical and feast-calendar data queue recovery without guessing or network waits'] = function () use ( $readings ) {
+	$GLOBALS['test_doing_cron'] = false;
+	foreach ( array( 'liturgy_day', 'liturgy_week', 'rosary_days', 'feast_day_details' ) as $endpoint ) {
+		check( null === $readings->get_reading( $endpoint ) );
+		check( (bool) wp_next_scheduled( 'parish_refresh_reading', array( $endpoint ) ) );
+	}
+	check( ! $GLOBALS['test_requests'] );
+};
+$tests['A background API failure preserves content and prevents repeated refresh attempts'] = function () use ( $readings ) {
+	$GLOBALS['test_doing_cron'] = false;
+	seed_reading( 'daily_readings' );
+	$GLOBALS['test_http'] = fn() => response( array( 'error' => 'Unavailable' ), 503 );
+	do_action( 'parish_refresh_reading', 'daily_readings' );
+	wp_clear_scheduled_hook( 'parish_refresh_reading', array( 'daily_readings' ) );
+	check( str_contains( $readings->get_reading( 'daily_readings' )['content'], 'Old March' ) );
+	check( ! wp_next_scheduled( 'parish_refresh_reading', array( 'daily_readings' ) ) );
+	check( count( $GLOBALS['test_requests'] ) === 1 );
+};
+
+function wp_enqueue_script( $handle, $src = '', $deps = array(), $version = false, $footer = false ) { $GLOBALS['test_scripts'][ $handle ] = compact( 'src', 'deps' ); }
+function wp_enqueue_style( ...$args ) {}
+function wp_localize_script( ...$args ) {}
+function wp_add_inline_script( ...$args ) { $GLOBALS['test_inline'][] = $args; }
+function wp_enqueue_media() {}
+function rest_url( $path = '' ) { return 'https://example.com/wp-json/' . $path; }
+function wp_create_nonce( $action ) { return 'test'; }
+function admin_url() { return 'https://example.com/wp-admin/'; }
+function home_url() { return 'https://example.com'; }
+function current_user_can( ...$args ) { return true; }
+require dirname( __DIR__ ) . '/includes/class-parish-assets.php';
+$tests['Each admin screen loads only its module and a single bootstrap, without block-editor dependencies'] = function () {
+	$assets = ( new ReflectionClass( Parish_Assets::class ) )->newInstanceWithoutConstructor();
+	foreach ( array( 'toplevel_page_parish-core' => 'dashboard', 'parish_page_parish-about' => 'about', 'parish_page_parish-events' => 'events', 'parish_page_parish-slider' => 'slider', 'parish_page_parish-mass-times' => 'mass-times', 'parish_page_parish-readings' => 'readings', 'parish_page_parish-settings' => 'settings' ) as $hook => $module ) {
+		$GLOBALS['test_scripts'] = array();
+		$assets->enqueue_admin_assets( $hook );
+		check( array_keys( $GLOBALS['test_scripts'] ) === array( 'parish-admin-utils', 'parish-admin-' . $module, 'parish-admin-app' ), $hook );
+		check( $GLOBALS['test_scripts']['parish-admin-app']['deps'] === array( 'parish-admin-utils', 'parish-admin-' . $module ) );
+	}
+	check( ! $GLOBALS['test_inline'], 'Duplicate inline bootstrap remains' );
+	$GLOBALS['test_scripts'] = array();
+	$assets->enqueue_admin_assets( 'plugins.php' );
+	check( ! $GLOBALS['test_scripts'] );
+};
+
+$tests['Overlapping cron jobs fetch once while explicit manual refresh still forces an update'] = function () use ( $readings ) {
+	do_action( 'parish_refresh_reading', 'daily_readings' );
+	do_action( 'parish_fetch_daily_readings' );
+	check( count( $GLOBALS['test_requests'] ) === 1 );
+	$readings->fetch_endpoint( 'daily_readings' );
+	check( count( $GLOBALS['test_requests'] ) === 2 );
+};
+
+require dirname( __DIR__ ) . '/includes/class-parish-feast-days.php';
+function parish_is_valid_date( $date ) { $d = DateTimeImmutable::createFromFormat( '!Y-m-d', $date ); return $d && $d->format( 'Y-m-d' ) === $date; }
+function absint( $value ) { return abs( (int) $value ); }
+$tests['Day and month event calendars use HTTPS with authentication and reuse their caches'] = function () {
+	$data = array( 'date' => '2026-11-30', 'season' => 'advent', 'season_week' => 1, 'weekday' => 'monday', 'celebrations' => array( array( 'title' => 'Saint Andrew the Apostle', 'colour' => 'red', 'rank' => 'feast', 'rank_num' => 2.7 ) ) );
+	$GLOBALS['test_http'] = function ( $url, $args ) use ( $data ) {
+		check( $args['headers']['Authorization'] === 'Bearer test-key' && 0 === $args['redirection'] );
+		check( str_starts_with( $url, 'https://catholic-readings-api.greenberry.workers.dev/api/v1/feast-days/' ) );
+		return response( str_contains( $url, '/2026-11-30?' ) ? $data : array( $data ) );
+	};
+	$calendar = Parish_Feast_Days::instance();
+	check( $calendar->fetch_month( 2026, 11 )['2026-11-30']['celebrations'][0]['title'] === $data['celebrations'][0]['title'] );
+	check( $calendar->fetch_feast_day( '2026-11-30' )['celebrations'][0]['color'] === 'red' );
+	$calendar->fetch_month( 2026, 11 );
+	$calendar->fetch_feast_day( '2026-11-30' );
+	check( count( $GLOBALS['test_requests'] ) === 2 );
+};
+$tests['Missing calendar key makes no request and network errors cannot log credentials'] = function () {
+	$calendar = Parish_Feast_Days::instance();
+	Parish_Core::$settings['readings_api_key'] = '';
+	check( array() === $calendar->fetch_month( 2026, 11 ) );
+	check( ! $GLOBALS['test_requests'] );
+	Parish_Core::$settings['readings_api_key'] = 'test-key';
+	$GLOBALS['test_http'] = fn( $url ) => new WP_Error( 'request', 'Failed URL: ' . $url );
+	$method = new ReflectionMethod( $calendar, 'request_json' );
+	$result = $method->invoke( $calendar, 'https://catholic-readings-api.greenberry.workers.dev/api/v1/feast-days/2026-11', 15 );
+	check( ! $result['success'] && ! str_contains( $result['error'], 'test-key' ) );
+};
+$tests['Calendar outages back off instead of repeating every fallback request for each visitor'] = function () {
+	$GLOBALS['test_http'] = fn() => new WP_Error( 'timeout', 'Simulated timeout' );
+	$calendar = Parish_Feast_Days::instance();
+	check( array() === $calendar->fetch_month( 2026, 11 ) );
+	$calls = count( $GLOBALS['test_requests'] );
+	check( $calls > 0 );
+	check( array() === $calendar->fetch_month( 2026, 11 ) && count( $GLOBALS['test_requests'] ) === $calls );
+	check( null === $calendar->fetch_feast_day( '2026-11-30' ) );
+	$calls = count( $GLOBALS['test_requests'] );
+	check( null === $calendar->fetch_feast_day( '2026-11-30' ) && count( $GLOBALS['test_requests'] ) === $calls );
 };
 
 $failed = 0;

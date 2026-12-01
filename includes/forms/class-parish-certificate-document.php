@@ -1,6 +1,6 @@
 <?php
 /**
- * Build identical PDF output for preview, print, download and email.
+ * Build private, reproducible certificate PDFs for preview, print and download.
  *
  * @package ParishCore
  */
@@ -15,7 +15,7 @@ class Parish_Certificate_Document {
 			'header'    => Parish_Core::get_setting( 'parish_name', '' ) ?: get_bloginfo( 'name' ),
 			'subtitle'  => Parish_Core::get_setting( 'parish_diocese_name', '' ),
 			'footer'    => Parish_Core::get_setting( 'parish_address', '' ),
-			'signature' => __( 'Parish priest or authorised signatory', 'parish-core' ),
+			'signature' => __( 'Signature of parish priest', 'parish-core' ),
 			'seal'      => __( 'Parish seal', 'parish-core' ),
 		) );
 	}
@@ -24,7 +24,7 @@ class Parish_Certificate_Document {
 		$tokens = array();
 		foreach ( $fields as $field ) {
 			$key = $field['key'];
-			$value = $preview ? '[' . $field['label'] . ']' : $values[ $key ];
+			$value = $preview ? '[' . $field['label'] . ']' : ( $values[ $key ] ?? '' );
 			if ( ! $preview && 'date' === $field['type'] && '' !== $value ) {
 				$date = DateTimeImmutable::createFromFormat( '!Y-m-d', $value, wp_timezone() );
 				$value = wp_date( get_option( 'date_format' ), $date->getTimestamp() );
@@ -50,12 +50,62 @@ class Parish_Certificate_Document {
 
 		return array(
 			'kind'       => 'certificate',
+			'template_id' => $template->ID,
+			'fields'     => $fields,
+			'values'     => $values,
+			'issued_at'  => current_time( 'mysql', true ),
+			'issued_by'  => get_current_user_id(),
+			'signoff'    => (bool) get_post_meta( $template->ID, Parish_Forms_And_Certs::SIGNOFF, true ),
 			'title'      => $template->post_title,
 			'body'       => self::sanitize_body( $body ),
+			'block_css'  => self::block_styles(),
 			'stationery' => self::stationery(),
+			'logo'       => self::site_logo(),
 			'paper'      => Parish_Forms_And_Certs::paper( $template->ID ),
 			'preview'    => $preview,
 		);
+	}
+
+	/** Embed a local image snapshot; PDF generation never fetches remote logo URLs. */
+	private static function site_logo(): string {
+		foreach ( array_unique( array_map( 'absint', array( get_theme_mod( 'custom_logo' ), Parish_Core::get_setting( 'parish_logo_id', 0 ), get_option( 'site_icon', 0 ) ) ) ) as $id ) {
+			$image = self::logo_image( $id );
+			if ( '' !== $image ) { return $image; }
+		}
+		return '';
+	}
+
+	private static function logo_image( int $id ): string {
+		$file = $id ? get_attached_file( $id, true ) : '';
+		if ( ! $file || ! is_readable( $file ) || filesize( $file ) > 2 * MB_IN_BYTES ) { return ''; }
+		$info = @getimagesize( $file );
+		if ( ! $info || $info[0] > 4096 || $info[1] > 4096 ) { return ''; }
+		$mime = $info['mime'] ?? '';
+		$bytes = file_get_contents( $file );
+		if ( 'image/webp' === $mime && function_exists( 'imagecreatefromstring' ) ) {
+			$image = @imagecreatefromstring( $bytes );
+			if ( ! $image ) { return ''; }
+			ob_start(); imagepng( $image ); $bytes = ob_get_clean(); imagedestroy( $image );
+			$mime = 'image/png';
+		}
+		return in_array( $mime, array( 'image/png', 'image/jpeg', 'image/gif' ), true ) ? 'data:' . $mime . ';base64,' . base64_encode( $bytes ) : '';
+	}
+
+	/** Snapshot the editor palette: Dompdf cannot resolve theme CSS variables. */
+	private static function block_styles(): string {
+		$css = '';
+		foreach ( wp_get_global_settings( array( 'color', 'palette' ) ) as $palette ) {
+			foreach ( (array) $palette as $colour ) {
+				if ( ! is_array( $colour ) || empty( $colour['slug'] ) || ! preg_match( '/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/iD', $colour['color'] ?? '' ) ) {
+					continue;
+				}
+				$slug = sanitize_html_class( $colour['slug'] );
+				$hex = $colour['color'];
+				$css .= '.certificate-body .has-' . $slug . '-color{color:' . $hex . ';}';
+				$css .= '.certificate-body .has-' . $slug . '-background-color{background-color:' . $hex . ';}';
+			}
+		}
+		return $css;
 	}
 
 	private static function sanitize_body( string $html ): string {
@@ -82,7 +132,7 @@ class Parish_Certificate_Document {
 				'defaultFont'         => 'DejaVu Serif',
 				'isFontSubsettingEnabled' => true,
 			) );
-			$options->setAllowedProtocols( array() );
+			$options->setAllowedProtocols( array( 'data://' ) );
 			$pdf = new \Dompdf\Dompdf( $options );
 			$pdf->setPaper( 'a4', $entry['paper'] );
 			$pdf->loadHtml( self::markup( $entry ), 'UTF-8' );
@@ -96,6 +146,7 @@ class Parish_Certificate_Document {
 
 	private static function markup( array $entry ): string {
 		$stationery = $entry['stationery'];
+		$logo = $entry['logo'] ?? self::site_logo();
 		ob_start();
 		?>
 		<!doctype html>
@@ -103,12 +154,14 @@ class Parish_Certificate_Document {
 		<head>
 			<meta charset="utf-8">
 			<title><?php echo esc_html( $entry['title'] ); ?></title>
-			<style><?php readfile( PARISH_CORE_PATH . 'assets/css/parish-certificate.css' ); ?></style>
+			<style><?php readfile( PARISH_CORE_PATH . 'assets/css/parish-certificate.css' ); echo $entry['block_css'] ?? ''; ?></style>
 		</head>
 		<body>
 			<div class="certificate certificate-<?php echo esc_attr( $entry['paper'] ); ?>">
 				<div class="certificate-header">
-					<div class="certificate-cross" aria-hidden="true">✝</div>
+					<?php if ( preg_match( '#^data:image/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=]+$#D', $logo ) ) : ?>
+						<img class="certificate-logo" src="<?php echo esc_attr( $logo ); ?>" alt="">
+					<?php endif; ?>
 					<div class="certificate-parish"><?php echo esc_html( $stationery['header'] ); ?></div>
 					<?php if ( $stationery['subtitle'] ) : ?>
 						<div class="certificate-diocese"><?php echo esc_html( $stationery['subtitle'] ); ?></div>
@@ -117,7 +170,7 @@ class Parish_Certificate_Document {
 				<h1><?php echo esc_html( $entry['title'] ); ?></h1>
 				<div class="certificate-body"><?php echo self::sanitize_body( $entry['body'] ); ?></div>
 				<div class="certificate-footer">
-					<?php if ( $stationery['signature'] || $stationery['seal'] ) : ?>
+					<?php if ( ( $entry['signoff'] ?? true ) && ( $stationery['signature'] || $stationery['seal'] ) ) : ?>
 						<table class="certificate-signatures" role="presentation"><tr>
 							<td><?php if ( $stationery['signature'] ) : ?><p class="certificate-signature"><?php echo esc_html( $stationery['signature'] ); ?></p><?php endif; ?></td>
 							<td><?php if ( $stationery['seal'] ) : ?><div class="certificate-seal"><?php echo esc_html( $stationery['seal'] ); ?></div><?php endif; ?></td>
@@ -137,29 +190,4 @@ class Parish_Certificate_Document {
 		return ob_get_clean();
 	}
 
-	public static function email( array $entry, string $recipient ): bool|WP_Error {
-		$pdf = self::pdf( $entry );
-		if ( is_wp_error( $pdf ) ) {
-			return $pdf;
-		}
-
-		$file = wp_tempnam( 'parish-certificate.pdf', sys_get_temp_dir() );
-		if ( ! $file ) {
-			return new WP_Error( 'parish_pdf_attachment_failed', __( 'The PDF attachment could not be prepared.', 'parish-core' ) );
-		}
-		try {
-			if ( ! chmod( $file, 0600 ) || strlen( $pdf ) !== file_put_contents( $file, $pdf ) ) {
-				return new WP_Error( 'parish_pdf_attachment_failed', __( 'The PDF attachment could not be prepared.', 'parish-core' ) );
-			}
-			return wp_mail(
-				$recipient,
-				__( 'Your parish certificate', 'parish-core' ),
-				__( 'Please find your certificate attached as a PDF from the parish office.', 'parish-core' ),
-				array(),
-				array( 'parish-certificate.pdf' => $file )
-			);
-		} finally {
-			wp_delete_file( $file );
-		}
-	}
 }

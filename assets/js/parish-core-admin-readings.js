@@ -258,7 +258,7 @@
 						status: 'warning',
 						isDismissible: false,
 					},
-					'No API key configured. Catholic readings require an API key. Feast days and local liturgical calculations will still work.'
+					'No API key configured. Readings, liturgical calendars and rosary schedules require your Catholic Readings API key. Feast days remain available separately.'
 				),
 			el(
 				Panel,
@@ -277,7 +277,7 @@
 						},
 						help: status && status.api_key_set
 							? 'API key is configured. Enter a new key to replace it.'
-							: 'Enter your Catholic Readings API key. Feast days and local liturgical calculations do not require an API key.',
+							: 'Enter your Catholic Readings API key for readings, liturgical calendars and rosary schedules.',
 					}),
 					el(
 						Flex,
@@ -416,7 +416,7 @@
 				),
 				computedEndpoints.length > 0 && el(
 					PanelBody,
-					{ title: 'Computed Shortcodes', initialOpen: false },
+					{ title: 'Additional Shortcodes', initialOpen: false },
 					el(
 						'p',
 						{ className: 'description' },

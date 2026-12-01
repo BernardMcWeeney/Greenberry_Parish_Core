@@ -93,7 +93,7 @@ class Parish_Core {
 		}
 
 		// Readings API module (liturgical features).
-		if ( class_exists( 'Parish_Readings' ) && self::is_feature_enabled( 'liturgical' ) ) {
+		if ( class_exists( 'Parish_Readings' ) && ( self::is_feature_enabled( 'liturgical' ) || self::is_feature_enabled( 'rosary' ) ) ) {
 			add_action( 'init', array( 'Parish_Readings', 'instance' ), 0 );
 		}
 
@@ -251,8 +251,8 @@ class Parish_Core {
 				'has_page'    => false,
 			),
 			'forms_and_certs' => array(
-				'name'        => __( 'Parish Forms and Certs', 'parish-core' ),
-				'description' => __( 'Issue parish certificates and manage public form submissions.', 'parish-core' ),
+				'name'        => __( 'Certificates', 'parish-core' ),
+				'description' => __( 'Create and print private parish certificates using editable Gutenberg templates.', 'parish-core' ),
 				'icon'        => 'feedback',
 				'has_page'    => true,
 			),
